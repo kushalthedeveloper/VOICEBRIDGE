@@ -17,6 +17,7 @@ type Task = {
 };
 
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 
 export default function App() {
   const [role, setRole] = useState<Role>("principal");
@@ -48,6 +49,7 @@ export default function App() {
   }
 
   async function refreshTasks() {
+    if (DEMO_MODE) { setTasks([]); return; }
     try {
       const result = await request<{ tasks: Task[] }>("/v1/tasks");
       setTasks(result.tasks);
@@ -60,6 +62,16 @@ export default function App() {
 
   async function createPreview() {
     setBusy(true); setError(""); setNotice(""); setPreview(null);
+    if (DEMO_MODE) {
+      const lower = instruction.toLowerCase();
+      const clarifications = lower.match(/print|send|share|email|notify/) ? ["Confirm the exact recipients and destination before distribution.", "Confirm the responsible person and deadline if either is required."] : ["Confirm the responsible person and deadline if either is required."];
+      const result: Preview = { preview_id: crypto.randomUUID(), original_text: instruction.trim(), clarification_needed: clarifications, tasks: [{ task_id: crypto.randomUUID(), title: lower.match(/print|send|share|email|notify/) ? "Review and carry out requested distribution" : "Review and complete instruction", description: instruction.trim(), requires_external_action: Boolean(lower.match(/print|send|share|email|notify/)) }] };
+      setPreview(result);
+      setAnswers(Object.fromEntries(clarifications.map(item => [item, ""])));
+      setNotice("Demo draft created. This preview runs locally in your browser.");
+      setBusy(false);
+      return;
+    }
     try {
       const result = await request<Preview>("/v1/instructions/preview", {
         method: "POST", body: JSON.stringify({ text: instruction })
@@ -75,6 +87,13 @@ export default function App() {
   async function approvePreview() {
     if (!preview) return;
     setBusy(true); setError(""); setNotice("");
+    if (DEMO_MODE) {
+      const task: Task = { task_id: preview.tasks[0].task_id, title: preview.tasks[0].title, description: preview.tasks[0].description, assignee: assignee || null, due_date_text: deadline || null, status: "pending" };
+      setTasks(current => [task, ...current]);
+      setPreview(null); setInstruction(""); setBusy(false);
+      setNotice("Demo task created in this browser session only. No message was sent and no device was controlled.");
+      return;
+    }
     try {
       await request(`/v1/instructions/${preview.preview_id}/resolve`, {
         method: "POST",
@@ -96,6 +115,11 @@ export default function App() {
 
   async function completeTask(taskId: string) {
     setBusy(true); setError("");
+    if (DEMO_MODE) {
+      setTasks(current => current.map(task => task.task_id === taskId ? { ...task, status: "completed" } : task));
+      setBusy(false); setNotice("Demo task marked complete in this browser session.");
+      return;
+    }
     try {
       await request(`/v1/tasks/${taskId}/complete`, { method: "POST" });
       await refreshTasks();
@@ -109,8 +133,10 @@ export default function App() {
     <main className="shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">V</span><div><strong>VOICEBRIDGE</strong><small>CONTROL CENTER</small></div></div>
-        <div className="connection"><i /> Local API</div>
+        <div className="connection"><i /> {DEMO_MODE ? "Interactive demo" : "Local API"}</div>
       </header>
+
+      {DEMO_MODE && <div className="demo-banner">PUBLIC DEMO · Sample data stays in this browser session. No real school accounts, notifications, or device actions are connected.</div>}
 
       <section className="hero">
         <div>
