@@ -46,6 +46,12 @@ class ProposedTask(BaseModel):
     requires_external_action: bool = False
 
 
+class ClarificationResolution(BaseModel):
+    answers: dict[str, str] = Field(min_length=1)
+    assignee: str | None = Field(default=None, max_length=120)
+    due_date_text: str | None = Field(default=None, max_length=120)
+
+
 class InstructionPreview(BaseModel):
     preview_id: str = Field(default_factory=new_id)
     original_text: str
@@ -54,6 +60,7 @@ class InstructionPreview(BaseModel):
     created_by: str
     created_at: datetime = Field(default_factory=utc_now)
     approved: bool = False
+    resolution_answers: dict[str, str] = Field(default_factory=dict)
 
 
 class TaskRecord(BaseModel):
