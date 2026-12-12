@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 
-from voicebridge.models import Actor, InstructionInput, Role
+from voicebridge.models import Actor, ClarificationResolution, InstructionInput, Role
 from voicebridge.store import Store
 from voicebridge.workflows import WorkflowError, WorkflowService
 
@@ -40,6 +40,24 @@ def preview_instruction(
         return service.preview(actor, body.text)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@app.post("/v1/instructions/{preview_id}/resolve")
+def resolve_instruction(
+    preview_id: str,
+    body: ClarificationResolution,
+    actor: Annotated[Actor, Depends(current_actor)],
+):
+    try:
+        return service.resolve(
+            actor, preview_id, body.answers, body.assignee, body.due_date_text
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except WorkflowError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.post("/v1/instructions/{preview_id}/approve")
