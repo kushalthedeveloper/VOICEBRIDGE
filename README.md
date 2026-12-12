@@ -45,7 +45,17 @@ curl -X POST http://127.0.0.1:8000/v1/instructions/preview \
   -d '{"text":"Prepare the science timetable and share it with all teachers by Friday."}'
 ```
 
-The response contains a preview ID, proposed tasks, and clarification flags. Review the preview. Approve only when the assignees, deadlines, and actions are correct.
+The response contains a preview ID, proposed tasks, and clarification flags. Review the preview. Resolve every clarification explicitly before approval:
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/instructions/PREVIEW_ID/resolve \
+  -H "Content-Type: application/json" \
+  -H "X-Actor-Id: principal-demo" \
+  -H "X-Actor-Role: principal" \
+  -d '{"answers":{"Confirm the responsible person and deadline if either is required.":"Assigned to teacher-demo; due 2026-12-18."},"assignee":"teacher-demo","due_date_text":"2026-12-18"}'
+```
+
+The `answers` object must contain every clarification string returned by the preview, as its exact key, with a non-empty explicit answer. Then approve the preview.
 
 ### Approve a preview
 
