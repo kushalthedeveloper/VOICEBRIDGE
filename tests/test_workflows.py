@@ -61,3 +61,32 @@ def test_non_distribution_instruction_can_be_approved():
         f"/v1/instructions/{preview['preview_id']}/approve",
         headers=headers(),
     ).status_code == 409
+
+
+def test_resolve_then_approve_creates_assigned_task():
+    preview = client.post(
+        "/v1/instructions/preview",
+        headers=headers(),
+        json={"text": "Review the library inventory."},
+    ).json()
+    answers = {item: "Confirmed by principal for this demo." for item in preview["clarification_needed"]}
+    resolved = client.post(
+        f"/v1/instructions/{preview['preview_id']}/resolve",
+        headers=headers(),
+        json={
+            "answers": answers,
+            "assignee": "teacher-1",
+            "due_date_text": "2026-12-18",
+        },
+    )
+    assert resolved.status_code == 200
+    assert resolved.json()["clarification_needed"] == []
+
+    approved = client.post(
+        f"/v1/instructions/{preview['preview_id']}/approve",
+        headers=headers(),
+    )
+    assert approved.status_code == 200
+    task = approved.json()["tasks"][0]
+    assert task["assignee"] == "teacher-1"
+    assert task["due_date_text"] == "2026-12-18"
