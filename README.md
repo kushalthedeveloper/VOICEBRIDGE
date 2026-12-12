@@ -1,0 +1,102 @@
+# VOICEBRIDGE
+
+**One voice. One intelligent system. Every connected device.**
+
+VOICEBRIDGE is a permission-based platform for turning natural-language instructions into clear, reviewable workflows across connected devices. Its first vertical is school operations: helping principals issue unambiguous instructions and helping teachers understand, complete, and track assigned work.
+
+> This repository contains an early development foundation, not a production-ready device-control system. Device integrations, authentication, deployment hardening, and multilingual speech workflows are planned stages.
+
+## What is in this first build
+
+- FastAPI service for previewing, approving, listing, and completing school tasks.
+- SQLite persistence for local zero-cost development.
+- Explicit confirmation before an instruction is converted into active tasks.
+- Role checks for principal and teacher workflows.
+- Audit events for previews, approvals, and task status changes.
+- A deliberately conservative instruction parser: uncertain details are flagged instead of invented.
+- Automated tests and GitHub Actions.
+
+## Quick start
+
+Requires Python 3.11+.
+
+```bash
+python -m venv .venv
+# Windows PowerShell:
+.venv\Scripts\Activate.ps1
+# macOS/Linux:
+source .venv/bin/activate
+
+python -m pip install -e ".[dev]"
+uvicorn voicebridge.main:app --reload
+```
+
+Open the API docs at http://127.0.0.1:8000/docs.
+
+The local demo uses a development identity header. It is **not authentication** and must not be exposed to a network or used with real school/student data.
+
+### Preview an instruction
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/instructions/preview \
+  -H "Content-Type: application/json" \
+  -H "X-Actor-Id: principal-demo" \
+  -H "X-Actor-Role: principal" \
+  -d '{"text":"Prepare the science timetable and share it with all teachers by Friday."}'
+```
+
+The response contains a preview ID, proposed tasks, and clarification flags. Review the preview. Approve only when the assignees, deadlines, and actions are correct.
+
+### Approve a preview
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/instructions/PREVIEW_ID/approve \
+  -H "X-Actor-Id: principal-demo" \
+  -H "X-Actor-Role: principal"
+```
+
+## Safety and trust model
+
+- A voice match is never treated as identity authentication.
+- Every actor must be authenticated by a future production identity provider.
+- Device actions must be capability-scoped and checked against policy on every request.
+- Sending messages, printing, deleting, changing access, and other external effects require explicit approval appropriate to their risk.
+- The service records what was said, what was interpreted, what was approved, and what changed.
+- A task marked queued is not marked completed. Completion requires a verified result.
+- Do not continuously record classroom conversations. Use intentional capture and visible recording state.
+- Use synthetic data only in development and tests.
+
+## Planned architecture
+
+```text
+Voice UI / Dashboard
+        |
+FastAPI API + Identity
+        |
+Instruction Interpreter -> Clarification -> Approval
+        |
+Workflow / Task Engine -> Audit + Verification
+        |
+Device Gateway (future)
+   |       |       |
+Windows  Android  Printers / IoT
+```
+
+Planned integrations include Windows and Android agents, IPP printers, MQTT over TLS, Matter, and approved vendor APIs. Remote connectivity will use authenticated outbound connections or a secure relay; device-control ports must not be exposed directly to the public internet.
+
+## Roadmap
+
+1. **Foundation (current):** instruction preview, approvals, task state, audit, tests.
+2. **Identity and dashboard:** real authentication, role/tenant boundaries, principal and teacher views.
+3. **Device gateway:** explicit pairing, capability registry, Windows agent, Android agent, printer adapter.
+4. **Voice and AI:** speech-to-text, text-to-speech, multilingual commands, clarification and evaluation.
+5. **Reliable deployment:** encrypted transport, secrets management, monitoring, backups, signed agent updates.
+6. **Connector SDK:** documented, permission-scoped integrations.
+
+## Development
+
+```bash
+pytest
+```
+
+See [SECURITY.md](SECURITY.md) before connecting devices or handling real data.
