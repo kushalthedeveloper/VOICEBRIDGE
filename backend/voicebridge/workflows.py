@@ -75,6 +75,32 @@ class WorkflowService:
                     {"task_count": len(preview.tasks)})
         return preview
 
+    def resolve(self, actor: Actor, preview_id: str, answers: dict[str, str],
+                assignee: str | None = None, due_date_text: str | None = None) -> InstructionPreview:
+        if actor.role not in (Role.principal, Role.admin):
+            raise PermissionError("Only a principal or admin can resolve instruction clarifications.")
+        preview = self.store.get_preview(preview_id)
+        if preview is None:
+            raise LookupError("Instruction preview not found.")
+        if preview.approved:
+            raise WorkflowError("An approved preview cannot be changed.")
+        missing = [item for item in preview.clarification_needed
+                   if not answers.get(item, "").strip()]
+        if missing:
+            raise WorkflowError("Provide an explicit answer for every clarification item.")
+        preview.resolution_answers = {key: value.strip() for key, value in answers.items()}
+        for proposed in preview.tasks:
+            if assignee:
+                proposed.assignee = assignee
+            if due_date_text:
+                proposed.due_date_text = due_date_text
+        preview.clarification_needed = []
+        self.store.update_preview(preview)
+        self._audit(actor, "instruction.clarifications_resolved", preview_id,
+                    {"answer_count": len(answers), "assignee_set": bool(assignee),
+                     "deadline_set": bool(due_date_text)})
+        return preview
+
     def approve(self, actor: Actor, preview_id: str) -> list[TaskRecord]:
         if actor.role not in (Role.principal, Role.admin):
             raise PermissionError("Only a principal or admin can approve instructions.")
