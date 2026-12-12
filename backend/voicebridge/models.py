@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_id() -> str:
+    return str(uuid4())
+
+
+class Role(str, Enum):
+    principal = "principal"
+    teacher = "teacher"
+    admin = "admin"
+
+
+class TaskStatus(str, Enum):
+    pending = "pending"
+    in_progress = "in_progress"
+    completed = "completed"
+    blocked = "blocked"
+
+
+class Actor(BaseModel):
+    actor_id: str = Field(min_length=1, max_length=120)
+    role: Role
+
+
+class InstructionInput(BaseModel):
+    text: str = Field(min_length=3, max_length=4000)
+
+
+class ProposedTask(BaseModel):
+    task_id: str = Field(default_factory=new_id)
+    title: str
+    description: str
+    assignee: str | None = None
+    due_date_text: str | None = None
+    requires_external_action: bool = False
+
+
+class InstructionPreview(BaseModel):
+    preview_id: str = Field(default_factory=new_id)
+    original_text: str
+    tasks: list[ProposedTask]
+    clarification_needed: list[str] = Field(default_factory=list)
+    created_by: str
+    created_at: datetime = Field(default_factory=utc_now)
+    approved: bool = False
+
+
+class TaskRecord(BaseModel):
+    task_id: str
+    preview_id: str
+    title: str
+    description: str
+    assignee: str | None = None
+    due_date_text: str | None = None
+    status: TaskStatus = TaskStatus.pending
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+class AuditEvent(BaseModel):
+    event_id: str = Field(default_factory=new_id)
+    actor_id: str
+    actor_role: Role
+    action: str
+    resource_id: str
+    details: dict = Field(default_factory=dict)
+    created_at: datetime = Field(default_factory=utc_now)
