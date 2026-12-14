@@ -60,10 +60,14 @@ class DeviceGateway:
         ))
         return device, token, token_expires_at
 
-    def heartbeat(self, token: str, state: DeviceState):
+    def heartbeat(self, token: str, state: DeviceState, printer_status=None):
         device = self.store.get_device_for_token(_sha256(token))
         if device is None:
             raise PermissionError("Device credential is invalid or revoked.")
+        if printer_status is not None:
+            if "printer.status.read" not in device.capabilities:
+                raise PermissionError("This device was not paired with printer.status.read capability.")
+            device.printer_status = printer_status
         device.state = state
         device.last_seen_at = utc_now()
         self.store.update_device(device)
