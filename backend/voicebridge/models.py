@@ -86,6 +86,14 @@ class AuditEvent(BaseModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class NotificationPreferences(BaseModel):
+    tenant_id: str = Field(min_length=1, max_length=120)
+    recipient_id: str = Field(min_length=1, max_length=120)
+    recipient_role: Role
+    task_assigned_in_app: bool = True
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
 class NotificationRecord(BaseModel):
     notification_id: str = Field(default_factory=new_id)
     tenant_id: str = Field(min_length=1, max_length=120)
