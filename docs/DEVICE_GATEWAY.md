@@ -1,0 +1,76 @@
+# Local device-gateway test
+
+This guide tests the first pairing lifecycle on one development computer. It is not a remote-control setup and must not be exposed to a LAN or the internet.
+
+## 1. Start the API on loopback
+
+Windows PowerShell:
+
+```powershell
+$env:VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION = "true"
+$env:VOICEBRIDGE_ENV = "development"
+$env:VOICEBRIDGE_AUTH_MODE = "development"
+python -m pip install -e ".[dev]"
+uvicorn voicebridge.main:app --host 127.0.0.1 --port 8000
+```
+
+Keep the API bound to `127.0.0.1`. The development identity headers below are spoofable and are only for local synthetic-data tests.
+
+## 2. Issue a five-minute pairing code
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/v1/devices/pairing-codes `
+  -H "X-Actor-Id: principal-demo" `
+  -H "X-Actor-Role: principal"
+```
+
+Copy the pairing code from the response. It can be claimed once and expires after five minutes.
+
+## 3. Claim a device
+
+```powershell
+$pairingCode = "PASTE_ONE_TIME_PAIRING_CODE"
+curl.exe -X POST http://127.0.0.1:8000/v1/devices/claim `
+  -H "Content-Type: application/json" `
+  -d "{`"pairing_code`":`"$pairingCode`",`"name`":`"Development PC`",`"platform`":`"windows`",`"capabilities`":[`"device.status.read`"]}"
+```
+
+The response includes a random device credential. Save it only in a local secret store; it is shown once. The server stores only its SHA-256 hash.
+
+## 4. Send a heartbeat
+
+```powershell
+$deviceToken = "PASTE_DEVICE_CREDENTIAL"
+curl.exe -X POST http://127.0.0.1:8000/v1/devices/heartbeat `
+  -H "Authorization: Bearer $deviceToken" `
+  -H "Content-Type: application/json" `
+  -d "{`"state`":`"online`"}"
+```
+
+## 5. Inspect and revoke
+
+List paired devices:
+
+```powershell
+curl.exe http://127.0.0.1:8000/v1/devices `
+  -H "X-Actor-Id: principal-demo" `
+  -H "X-Actor-Role: principal"
+```
+
+Only an admin can revoke a device:
+
+```powershell
+curl.exe -X DELETE http://127.0.0.1:8000/v1/devices/DEVICE_ID `
+  -H "X-Actor-Id: admin-demo" `
+  -H "X-Actor-Role: admin"
+```
+
+After revocation, the same device credential must fail heartbeat authentication.
+
+## Current limits
+
+- Pairing and heartbeat endpoints are local-only and disabled by default.
+- Development actor headers are not authentication.
+- Only status capabilities are accepted.
+- There is no Windows service/agent, remote transport, command execution, file access, or printer execution yet.
+- Do not use real school accounts, student data, or production devices.
