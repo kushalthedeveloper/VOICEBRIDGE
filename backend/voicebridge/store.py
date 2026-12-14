@@ -139,6 +139,8 @@ class Store:
                     text("UPDATE schema_meta SET version = :version WHERE id = 1"),
                     {"version": self.SCHEMA_VERSION},
                 )
+            if self.dialect == "sqlite":
+                db.execute(text(f"PRAGMA user_version = {self.SCHEMA_VERSION}"))
 
     def check_health(self) -> bool:
         try:
@@ -210,6 +212,7 @@ class Store:
         with self.engine.connect() as db:
             rows = db.execute(text("SELECT payload FROM tasks")).mappings().all()
         tasks = [TaskRecord.model_validate_json(row["payload"]) for row in rows]
+        tasks.sort(key=lambda task: task.created_at, reverse=True)
         return [task for task in tasks if task.assignee == assignee] if assignee else tasks
 
     def add_audit(self, event: AuditEvent) -> None:
@@ -224,7 +227,9 @@ class Store:
             rows = db.execute(
                 text("SELECT payload FROM audit LIMIT :limit"), {"limit": limit}
             ).mappings().all()
-        return [AuditEvent.model_validate_json(row["payload"]) for row in rows]
+        events = [AuditEvent.model_validate_json(row["payload"]) for row in rows]
+        events.sort(key=lambda event: event.created_at, reverse=True)
+        return events[:limit]
 
     def create_device_pairing(
         self, code_hash: str, created_by: str, created_by_role: str, expires_at: str
@@ -298,7 +303,9 @@ class Store:
 
         with self.engine.connect() as db:
             rows = db.execute(text("SELECT payload FROM devices")).mappings().all()
-        return [DeviceRecord.model_validate_json(row["payload"]) for row in rows]
+        devices = [DeviceRecord.model_validate_json(row["payload"]) for row in rows]
+        devices.sort(key=lambda device: device.paired_at, reverse=True)
+        return devices
 
     def get_device(self, device_id: str):
         from voicebridge.models import DeviceRecord
