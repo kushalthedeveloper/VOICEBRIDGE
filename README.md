@@ -103,6 +103,10 @@ Planned integrations include Windows and Android agents, IPP printers, MQTT over
 5. **Reliable deployment:** encrypted transport, secrets management, monitoring, backups, signed agent updates.
 6. **Connector SDK:** documented, permission-scoped integrations.
 
+## Database backends
+
+SQLite remains the zero-configuration local default. The API now also supports PostgreSQL through `VOICEBRIDGE_DATABASE_URL`; see [database backend setup and migration boundaries](docs/DATABASE_BACKENDS.md). Changing the database URL does not automatically transfer an existing SQLite database.
+
 ## Dashboard OIDC sign-in
 
 The dashboard now uses the OIDC authorization-code flow with PKCE. It does not send development identity headers outside demo mode. Configure these build-time variables for a real deployment:
