@@ -19,7 +19,7 @@ class Store:
     SCHEMA_VERSION = 2
 
     def __init__(self, database_path: str | None = None) -> None:
-        configured_url = os.getenv("VOICEBRIDGE_DATABASE_URL", "").strip()
+        configured_url = "" if database_path is not None else os.getenv("VOICEBRIDGE_DATABASE_URL", "").strip()
         if configured_url:
             url = configured_url
         else:
