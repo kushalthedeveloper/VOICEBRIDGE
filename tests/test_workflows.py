@@ -173,3 +173,30 @@ def test_oidc_claims_require_matching_tenant_and_allowed_role(monkeypatch):
         assert False, "Cross-tenant token must be rejected."
     except auth.OIDCAuthError:
         pass
+
+
+def test_oidc_rejects_non_https_identity_endpoints(monkeypatch):
+    from voicebridge import auth
+
+    monkeypatch.setenv("VOICEBRIDGE_OIDC_ISSUER", "http://identity.example")
+    monkeypatch.setenv("VOICEBRIDGE_OIDC_AUDIENCE", "voicebridge-api")
+    monkeypatch.setenv("VOICEBRIDGE_OIDC_JWKS_URL", "http://identity.example/jwks")
+    try:
+        auth._decode_claims("not-a-real-token")
+        assert False, "Non-HTTPS identity endpoints must be rejected."
+    except auth.OIDCAuthError:
+        pass
+
+
+def test_oidc_rejects_unrecognized_role(monkeypatch):
+    from voicebridge import auth
+
+    monkeypatch.setenv("VOICEBRIDGE_TENANT_ID", "school-001")
+    monkeypatch.setattr(auth, "_decode_claims", lambda token: {
+        "sub": "visitor-1", "tenant_id": "school-001", "role": "guest"
+    })
+    try:
+        auth.authenticate_oidc("test-token")
+        assert False, "Unknown roles must not receive access."
+    except auth.OIDCAuthError:
+        pass
