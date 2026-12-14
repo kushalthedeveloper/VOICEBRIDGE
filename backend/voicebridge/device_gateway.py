@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from voicebridge.models import Actor, AuditEvent, DeviceClaimInput, DeviceRecord, DeviceState, utc_now
 from voicebridge.store import Store
@@ -41,13 +41,14 @@ class DeviceGateway:
             raise DeviceGatewayError("Unsupported capability requested: " + ", ".join(unsupported))
         token = secrets.token_urlsafe(48)
         now = utc_now()
+        token_expires_at = now + timedelta(days=90)
         device = DeviceRecord(
             name=body.name.strip(), platform=body.platform.strip().lower(),
             capabilities=sorted(set(body.capabilities)), paired_by="pending",
             paired_at=now,
         )
         pairing_owner = self.store.claim_device_pairing(
-            _sha256(body.pairing_code), device, _sha256(token), now.isoformat()
+            _sha256(body.pairing_code), device, _sha256(token), token_expires_at.isoformat(), now.isoformat()
         )
         if pairing_owner is None:
             raise DeviceGatewayError("Pairing code is invalid, expired, or already used.")
@@ -59,7 +60,7 @@ class DeviceGateway:
             action="device.paired", resource_id=device.device_id,
             details={"platform": device.platform, "capabilities": device.capabilities},
         ))
-        return device, token
+        return device, token, token_expires_at
 
     def heartbeat(self, token: str, state: DeviceState):
         device = self.store.get_device_for_token(_sha256(token))
