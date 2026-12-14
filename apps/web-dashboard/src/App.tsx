@@ -30,6 +30,7 @@ type Device = {
   paired_by: string;
   paired_at: string;
   last_seen_at: string | null;
+  printer_status: { printer_name: string; status: string; jobs_waiting: number; is_default: boolean }[];
   revoked_at: string | null;
 };
 
@@ -501,7 +502,7 @@ export default function App() {
           {deviceNotice && <p className="device-help">{deviceNotice}</p>}
           {devices.length === 0 ? <div className="empty"><span>⌁</span><strong>No paired devices loaded</strong><p>Generate a pairing code, then refresh after a device claims it.</p></div> : <div className="device-list">{devices.map(device => <article className="device" key={device.device_id}>
             <div className="device-symbol">▣</div>
-            <div className="device-copy"><strong>{device.name}</strong><p>{device.platform} · {device.capabilities.join(", ") || "No capabilities"}</p><small>{device.last_seen_at ? `Last seen: ${new Date(device.last_seen_at).toLocaleString()}` : "Waiting for first heartbeat"}</small></div>
+            <div className="device-copy"><strong>{device.name}</strong><p>{device.platform} · {device.capabilities.join(", ") || "No capabilities"}</p><small>{device.last_seen_at ? `Last seen: ${new Date(device.last_seen_at).toLocaleString()}` : "Waiting for first heartbeat"}</small>{device.printer_status?.length > 0 && <small className="printer-status">{device.printer_status.map(printer => `${printer.printer_name}: ${printer.status} · ${printer.jobs_waiting} queued`).join(" | ")}</small>}</div>
             <span className={`status ${device.revoked_at ? "blocked" : device.state}`}>{device.revoked_at ? "revoked" : device.state}</span>
             {role === "admin" && !device.revoked_at && <button className="secondary" disabled={deviceBusy} onClick={() => revokeDevice(device.device_id)}>Revoke</button>}
           </article>)}</div>}
