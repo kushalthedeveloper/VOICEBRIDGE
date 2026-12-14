@@ -4,7 +4,7 @@ import hashlib
 import secrets
 from datetime import timedelta
 
-from voicebridge.models import Actor, AuditEvent, DeviceClaimInput, DeviceRecord, DeviceState, utc_now
+from voicebridge.models import Actor, AuditEvent, DeviceClaimInput, DeviceConnectionStatus, DeviceRecord, DeviceState, utc_now
 from voicebridge.store import Store
 
 ALLOWED_STATUS_CAPABILITIES = {
@@ -25,8 +25,23 @@ def _sha256(value: str) -> str:
 
 
 class DeviceGateway:
+    HEARTBEAT_STALE_AFTER = timedelta(seconds=180)
+
     def __init__(self, store: Store) -> None:
         self.store = store
+
+    def list_devices(self):
+        now = utc_now()
+        result = []
+        for device in self.store.list_devices():
+            if device.revoked_at is not None or device.last_seen_at is None:
+                freshness = DeviceConnectionStatus.never_seen if device.last_seen_at is None else DeviceConnectionStatus.stale
+            elif now - device.last_seen_at > self.HEARTBEAT_STALE_AFTER:
+                freshness = DeviceConnectionStatus.stale
+            else:
+                freshness = DeviceConnectionStatus.fresh
+            result.append(device.model_copy(update={"connection_status": freshness}))
+        return result
 
     def issue_pairing_code(self, actor: Actor):
         code = secrets.token_urlsafe(32)
