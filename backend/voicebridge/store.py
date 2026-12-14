@@ -2,78 +2,84 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
-from typing import Iterator
+from typing import Any
+
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.pool import StaticPool
 
 from voicebridge.models import AuditEvent, InstructionPreview, TaskRecord
 
 
 class Store:
-    """SQLite store for local development and single-tenant pilot deployments."""
+    """Versioned SQL store supporting SQLite development and PostgreSQL deployments."""
 
     SCHEMA_VERSION = 2
 
     def __init__(self, database_path: str | None = None) -> None:
-        configured = database_path or os.getenv("VOICEBRIDGE_DB", "voicebridge.sqlite3")
-        self.database_path = configured
+        configured_url = os.getenv("VOICEBRIDGE_DATABASE_URL", "").strip()
+        if configured_url:
+            url = configured_url
+        else:
+            configured = database_path or os.getenv("VOICEBRIDGE_DB", "voicebridge.sqlite3")
+            if configured == ":memory:":
+                url = "sqlite+pysqlite:///:memory:"
+            elif "://" in configured:
+                url = configured
+            else:
+                path = Path(configured).expanduser()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                url = f"sqlite+pysqlite:///{path.resolve().as_posix()}"
+
+        if url.startswith("postgres://"):
+            url = "postgresql+psycopg://" + url[len("postgres://"):]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+psycopg://" + url[len("postgresql://"):]
+
+        engine_options: dict[str, Any] = {"pool_pre_ping": True}
+        connect_args: dict[str, Any] = {}
+        if url.startswith("sqlite"):
+            connect_args = {"check_same_thread": False, "timeout": 15}
+            engine_options["connect_args"] = connect_args
+            if ":memory:" in url:
+                engine_options["poolclass"] = StaticPool
+        else:
+            engine_options.update(pool_size=5, max_overflow=10, pool_recycle=1800)
+
+        self.engine: Engine = create_engine(url, **engine_options)
+        self.dialect = self.engine.dialect.name
+        if self.dialect not in {"sqlite", "postgresql"}:
+            raise ValueError("VOICEBRIDGE supports only SQLite and PostgreSQL databases.")
         self._lock = Lock()
-        if configured != ":memory:":
-            Path(configured).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(
-            self.database_path,
-            check_same_thread=False,
-            timeout=15.0,
-        )
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA busy_timeout = 15000")
-        return connection
-
-    @contextmanager
-    def _db(self) -> Iterator[sqlite3.Connection]:
-        """Commit or roll back a unit of work and always close its connection."""
-        connection = self._connect()
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
-
-    @staticmethod
-    def _has_column(db: sqlite3.Connection, table: str, column: str) -> bool:
-        return any(row["name"] == column for row in db.execute(f"PRAGMA table_info({table})"))
-
     def _initialize(self) -> None:
-        with self._db() as db:
-            if self.database_path != ":memory:":
-                db.execute("PRAGMA journal_mode = WAL")
-
-            db.execute("""
+        with self.engine.begin() as db:
+            if self.dialect == "sqlite" and ":memory:" not in str(self.engine.url):
+                db.execute(text("PRAGMA journal_mode = WAL"))
+                db.execute(text("PRAGMA foreign_keys = ON"))
+            db.execute(text("""
                 CREATE TABLE IF NOT EXISTS previews (
                     preview_id TEXT PRIMARY KEY,
                     payload TEXT NOT NULL
                 )
-            """)
-            db.execute("""
+            """))
+            db.execute(text("""
                 CREATE TABLE IF NOT EXISTS tasks (
                     task_id TEXT PRIMARY KEY,
                     preview_id TEXT NOT NULL,
                     payload TEXT NOT NULL
                 )
-            """)
-            db.execute("""
+            """))
+            db.execute(text("""
                 CREATE TABLE IF NOT EXISTS audit (
                     event_id TEXT PRIMARY KEY,
                     payload TEXT NOT NULL
                 )
-            """)
-            db.execute("""
+            """))
+            db.execute(text("""
                 CREATE TABLE IF NOT EXISTS device_pairings (
                     code_hash TEXT PRIMARY KEY,
                     created_by TEXT NOT NULL,
@@ -81,194 +87,241 @@ class Store:
                     expires_at TEXT NOT NULL,
                     claimed_at TEXT
                 )
-            """)
-            db.execute("""
+            """))
+            db.execute(text("""
                 CREATE TABLE IF NOT EXISTS devices (
                     device_id TEXT PRIMARY KEY,
                     payload TEXT NOT NULL
                 )
-            """)
-            db.execute("""
+            """))
+            db.execute(text("""
                 CREATE TABLE IF NOT EXISTS device_credentials (
                     device_id TEXT PRIMARY KEY,
                     token_hash TEXT NOT NULL UNIQUE,
                     expires_at TEXT NOT NULL DEFAULT '1970-01-01T00:00:00+00:00',
                     revoked_at TEXT
                 )
-            """)
+            """))
+            db.execute(text("""
+                CREATE TABLE IF NOT EXISTS schema_meta (
+                    id INTEGER PRIMARY KEY,
+                    version INTEGER NOT NULL
+                )
+            """))
 
-            # Version 2 adds fields that older development databases may lack.
-            if not self._has_column(db, "device_pairings", "created_by_role"):
-                db.execute(
+            # Additive, restart-safe migrations for databases created by older releases.
+            inspector = inspect(db)
+            pairing_columns = {column["name"] for column in inspector.get_columns("device_pairings")}
+            if "created_by_role" not in pairing_columns:
+                db.execute(text(
                     "ALTER TABLE device_pairings ADD COLUMN created_by_role "
                     "TEXT NOT NULL DEFAULT 'principal'"
-                )
-            if not self._has_column(db, "device_credentials", "expires_at"):
-                db.execute(
+                ))
+            credential_columns = {
+                column["name"] for column in inspector.get_columns("device_credentials")
+            }
+            if "expires_at" not in credential_columns:
+                db.execute(text(
                     "ALTER TABLE device_credentials ADD COLUMN expires_at "
                     "TEXT NOT NULL DEFAULT '1970-01-01T00:00:00+00:00'"
-                )
+                ))
 
-            db.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
+            version_row = db.execute(
+                text("SELECT version FROM schema_meta WHERE id = 1")
+            ).first()
+            if version_row is None:
+                db.execute(
+                    text("INSERT INTO schema_meta(id, version) VALUES (1, :version)"),
+                    {"version": self.SCHEMA_VERSION},
+                )
+            elif version_row[0] < self.SCHEMA_VERSION:
+                db.execute(
+                    text("UPDATE schema_meta SET version = :version WHERE id = 1"),
+                    {"version": self.SCHEMA_VERSION},
+                )
 
     def check_health(self) -> bool:
         try:
-            with self._db() as db:
-                db.execute("SELECT 1").fetchone()
-                version = db.execute("PRAGMA user_version").fetchone()[0]
+            with self.engine.connect() as db:
+                db.execute(text("SELECT 1")).scalar_one()
+                version = db.execute(
+                    text("SELECT version FROM schema_meta WHERE id = 1")
+                ).scalar_one()
             return version == self.SCHEMA_VERSION
-        except sqlite3.Error:
+        except Exception:
             return False
 
+    @staticmethod
+    def _payload(row: Any) -> str | None:
+        return row["payload"] if row is not None else None
+
     def save_preview(self, preview: InstructionPreview) -> None:
-        with self._lock, self._db() as db:
+        with self._lock, self.engine.begin() as db:
             db.execute(
-                "INSERT INTO previews(preview_id, payload) VALUES (?, ?)",
-                (preview.preview_id, preview.model_dump_json()),
+                text("INSERT INTO previews(preview_id, payload) VALUES (:id, :payload)"),
+                {"id": preview.preview_id, "payload": preview.model_dump_json()},
             )
 
     def get_preview(self, preview_id: str) -> InstructionPreview | None:
-        with self._db() as db:
+        with self.engine.connect() as db:
             row = db.execute(
-                "SELECT payload FROM previews WHERE preview_id = ?", (preview_id,)
-            ).fetchone()
-        return InstructionPreview.model_validate_json(row["payload"]) if row else None
+                text("SELECT payload FROM previews WHERE preview_id = :id"), {"id": preview_id}
+            ).mappings().first()
+        payload = self._payload(row)
+        return InstructionPreview.model_validate_json(payload) if payload else None
 
     def update_preview(self, preview: InstructionPreview) -> None:
-        with self._lock, self._db() as db:
+        with self._lock, self.engine.begin() as db:
             db.execute(
-                "UPDATE previews SET payload = ? WHERE preview_id = ?",
-                (preview.model_dump_json(), preview.preview_id),
+                text("UPDATE previews SET payload = :payload WHERE preview_id = :id"),
+                {"payload": preview.model_dump_json(), "id": preview.preview_id},
             )
 
     def add_tasks(self, tasks: list[TaskRecord]) -> None:
-        with self._lock, self._db() as db:
-            db.executemany(
-                "INSERT INTO tasks(task_id, preview_id, payload) VALUES (?, ?, ?)",
-                [(task.task_id, task.preview_id, task.model_dump_json()) for task in tasks],
+        if not tasks:
+            return
+        with self._lock, self.engine.begin() as db:
+            db.execute(
+                text("INSERT INTO tasks(task_id, preview_id, payload) "
+                     "VALUES (:task_id, :preview_id, :payload)"),
+                [
+                    {"task_id": task.task_id, "preview_id": task.preview_id,
+                     "payload": task.model_dump_json()}
+                    for task in tasks
+                ],
             )
 
     def get_task(self, task_id: str) -> TaskRecord | None:
-        with self._db() as db:
+        with self.engine.connect() as db:
             row = db.execute(
-                "SELECT payload FROM tasks WHERE task_id = ?", (task_id,)
-            ).fetchone()
-        return TaskRecord.model_validate_json(row["payload"]) if row else None
+                text("SELECT payload FROM tasks WHERE task_id = :id"), {"id": task_id}
+            ).mappings().first()
+        payload = self._payload(row)
+        return TaskRecord.model_validate_json(payload) if payload else None
 
     def update_task(self, task: TaskRecord) -> None:
-        with self._lock, self._db() as db:
+        with self._lock, self.engine.begin() as db:
             db.execute(
-                "UPDATE tasks SET payload = ? WHERE task_id = ?",
-                (task.model_dump_json(), task.task_id),
+                text("UPDATE tasks SET payload = :payload WHERE task_id = :id"),
+                {"payload": task.model_dump_json(), "id": task.task_id},
             )
 
     def list_tasks(self, assignee: str | None = None) -> list[TaskRecord]:
-        with self._db() as db:
-            rows = db.execute("SELECT payload FROM tasks ORDER BY rowid DESC").fetchall()
+        with self.engine.connect() as db:
+            rows = db.execute(text("SELECT payload FROM tasks")).mappings().all()
         tasks = [TaskRecord.model_validate_json(row["payload"]) for row in rows]
         return [task for task in tasks if task.assignee == assignee] if assignee else tasks
 
     def add_audit(self, event: AuditEvent) -> None:
-        with self._lock, self._db() as db:
+        with self._lock, self.engine.begin() as db:
             db.execute(
-                "INSERT INTO audit(event_id, payload) VALUES (?, ?)",
-                (event.event_id, event.model_dump_json()),
+                text("INSERT INTO audit(event_id, payload) VALUES (:id, :payload)"),
+                {"id": event.event_id, "payload": event.model_dump_json()},
             )
 
     def list_audit(self, limit: int = 100) -> list[AuditEvent]:
-        with self._db() as db:
+        with self.engine.connect() as db:
             rows = db.execute(
-                "SELECT payload FROM audit ORDER BY rowid DESC LIMIT ?", (limit,)
-            ).fetchall()
+                text("SELECT payload FROM audit LIMIT :limit"), {"limit": limit}
+            ).mappings().all()
         return [AuditEvent.model_validate_json(row["payload"]) for row in rows]
 
     def create_device_pairing(
         self, code_hash: str, created_by: str, created_by_role: str, expires_at: str
     ) -> None:
-        with self._lock, self._db() as db:
+        with self._lock, self.engine.begin() as db:
             db.execute(
-                "INSERT INTO device_pairings(code_hash, created_by, created_by_role, expires_at) "
-                "VALUES (?, ?, ?, ?)",
-                (code_hash, created_by, created_by_role, expires_at),
+                text("INSERT INTO device_pairings"
+                     "(code_hash, created_by, created_by_role, expires_at) "
+                     "VALUES (:code_hash, :created_by, :role, :expires_at)"),
+                {"code_hash": code_hash, "created_by": created_by,
+                 "role": created_by_role, "expires_at": expires_at},
             )
 
     def claim_device_pairing(
         self, code_hash: str, device, token_hash: str, token_expires_at: str, now: str
     ) -> tuple[str, str] | None:
-        with self._lock, self._db() as db:
-            cursor = db.execute(
-                "UPDATE device_pairings SET claimed_at = ? "
-                "WHERE code_hash = ? AND claimed_at IS NULL AND expires_at > ?",
-                (now, code_hash, now),
+        # The conditional UPDATE is the single-use gate. The device and credential
+        # inserts share the same transaction, so failures roll the claim back.
+        with self._lock, self.engine.begin() as db:
+            result = db.execute(
+                text("UPDATE device_pairings SET claimed_at = :now "
+                     "WHERE code_hash = :code_hash AND claimed_at IS NULL "
+                     "AND expires_at > :now"),
+                {"now": now, "code_hash": code_hash},
             )
-            if cursor.rowcount != 1:
+            if result.rowcount != 1:
                 return None
             row = db.execute(
-                "SELECT created_by, created_by_role FROM device_pairings WHERE code_hash = ?",
-                (code_hash,),
-            ).fetchone()
+                text("SELECT created_by, created_by_role FROM device_pairings "
+                     "WHERE code_hash = :code_hash"),
+                {"code_hash": code_hash},
+            ).mappings().one()
             device.paired_by = row["created_by"]
             db.execute(
-                "INSERT INTO devices(device_id, payload) VALUES (?, ?)",
-                (device.device_id, device.model_dump_json()),
+                text("INSERT INTO devices(device_id, payload) VALUES (:id, :payload)"),
+                {"id": device.device_id, "payload": device.model_dump_json()},
             )
             db.execute(
-                "INSERT INTO device_credentials(device_id, token_hash, expires_at) "
-                "VALUES (?, ?, ?)",
-                (device.device_id, token_hash, token_expires_at),
+                text("INSERT INTO device_credentials(device_id, token_hash, expires_at) "
+                     "VALUES (:id, :token_hash, :expires_at)"),
+                {"id": device.device_id, "token_hash": token_hash,
+                 "expires_at": token_expires_at},
             )
             return row["created_by"], row["created_by_role"]
 
     def get_device_for_token(self, token_hash: str):
         from voicebridge.models import DeviceRecord
 
-        with self._db() as db:
+        with self.engine.connect() as db:
             row = db.execute(
-                "SELECT d.payload, c.revoked_at, c.expires_at FROM devices d "
-                "JOIN device_credentials c ON c.device_id = d.device_id "
-                "WHERE c.token_hash = ?",
-                (token_hash,),
-            ).fetchone()
-        if (
-            row is None
-            or row["revoked_at"] is not None
-            or row["expires_at"] <= datetime.now(timezone.utc).isoformat()
-        ):
+                text("SELECT d.payload, c.revoked_at, c.expires_at FROM devices d "
+                     "JOIN device_credentials c ON c.device_id = d.device_id "
+                     "WHERE c.token_hash = :token_hash"),
+                {"token_hash": token_hash},
+            ).mappings().first()
+        if row is None or row["revoked_at"] is not None:
+            return None
+        if row["expires_at"] <= __import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc
+        ).isoformat():
             return None
         return DeviceRecord.model_validate_json(row["payload"])
 
     def update_device(self, device) -> None:
-        with self._lock, self._db() as db:
+        with self._lock, self.engine.begin() as db:
             db.execute(
-                "UPDATE devices SET payload = ? WHERE device_id = ?",
-                (device.model_dump_json(), device.device_id),
+                text("UPDATE devices SET payload = :payload WHERE device_id = :id"),
+                {"payload": device.model_dump_json(), "id": device.device_id},
             )
 
     def list_devices(self):
         from voicebridge.models import DeviceRecord
 
-        with self._db() as db:
-            rows = db.execute("SELECT payload FROM devices ORDER BY rowid DESC").fetchall()
+        with self.engine.connect() as db:
+            rows = db.execute(text("SELECT payload FROM devices")).mappings().all()
         return [DeviceRecord.model_validate_json(row["payload"]) for row in rows]
 
     def get_device(self, device_id: str):
         from voicebridge.models import DeviceRecord
 
-        with self._db() as db:
+        with self.engine.connect() as db:
             row = db.execute(
-                "SELECT payload FROM devices WHERE device_id = ?", (device_id,)
-            ).fetchone()
-        return DeviceRecord.model_validate_json(row["payload"]) if row else None
+                text("SELECT payload FROM devices WHERE device_id = :id"), {"id": device_id}
+            ).mappings().first()
+        payload = self._payload(row)
+        return DeviceRecord.model_validate_json(payload) if payload else None
 
     def revoke_device(self, device_id: str, revoked_at: str) -> bool:
-        with self._lock, self._db() as db:
+        with self._lock, self.engine.begin() as db:
             row = db.execute(
-                "SELECT device_id FROM devices WHERE device_id = ?", (device_id,)
-            ).fetchone()
+                text("SELECT device_id FROM devices WHERE device_id = :id"), {"id": device_id}
+            ).first()
             if row is None:
                 return False
             db.execute(
-                "UPDATE device_credentials SET revoked_at = ? WHERE device_id = ?",
-                (revoked_at, device_id),
+                text("UPDATE device_credentials SET revoked_at = :revoked_at "
+                     "WHERE device_id = :id"),
+                {"revoked_at": revoked_at, "id": device_id},
             )
             return True
