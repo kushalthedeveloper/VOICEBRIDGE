@@ -16,6 +16,10 @@ class DeviceGatewayError(Exception):
     pass
 
 
+class DeviceCapabilityError(PermissionError):
+    pass
+
+
 def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
@@ -66,7 +70,7 @@ class DeviceGateway:
             raise PermissionError("Device credential is invalid or revoked.")
         if printer_status is not None:
             if "printer.status.read" not in device.capabilities:
-                raise PermissionError("This device was not paired with printer.status.read capability.")
+                raise DeviceCapabilityError("This device was not paired with printer.status.read capability.")
             device.printer_status = printer_status
         device.state = state
         device.last_seen_at = utc_now()
