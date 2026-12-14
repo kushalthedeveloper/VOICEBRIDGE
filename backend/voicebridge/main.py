@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from voicebridge.models import (Actor, AuditEvent, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role, utc_now)
+from voicebridge.models import (Actor, AuditEvent, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role, NotificationPreferences, utc_now)
 from voicebridge.store import Store
 from voicebridge.workflows import WorkflowError, WorkflowService
 from voicebridge.device_gateway import DeviceCapabilityError, DeviceGateway, DeviceGatewayError
@@ -145,6 +145,39 @@ def complete_task(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/v1/notification-preferences")
+def get_notification_preferences(actor: Annotated[Actor, Depends(current_actor)]):
+    if actor.role not in (Role.teacher, Role.principal, Role.admin):
+        raise HTTPException(status_code=403, detail="This role cannot manage notification preferences.")
+    if not actor.tenant_id:
+        raise HTTPException(status_code=403, detail="A tenant identity is required.")
+    return {"preferences": store.get_notification_preferences(
+        actor.tenant_id, actor.actor_id, actor.role.value
+    )}
+
+
+@app.put("/v1/notification-preferences")
+def update_notification_preferences(
+    body: NotificationPreferences,
+    actor: Annotated[Actor, Depends(current_actor)],
+):
+    if actor.role not in (Role.teacher, Role.principal, Role.admin):
+        raise HTTPException(status_code=403, detail="This role cannot manage notification preferences.")
+    if not actor.tenant_id:
+        raise HTTPException(status_code=403, detail="A tenant identity is required.")
+    if (body.tenant_id != actor.tenant_id or body.recipient_id != actor.actor_id
+            or body.recipient_role != actor.role):
+        raise HTTPException(status_code=403, detail="Preferences may only be changed for your own account.")
+    body.updated_at = utc_now()
+    store.save_notification_preferences(body)
+    store.add_audit(AuditEvent(
+        actor_id=actor.actor_id, actor_role=actor.role,
+        action="notification.preferences_updated", resource_id=actor.actor_id,
+        details={"task_assigned_in_app": body.task_assigned_in_app},
+    ))
+    return {"preferences": body}
 
 
 @app.get("/v1/notifications")
