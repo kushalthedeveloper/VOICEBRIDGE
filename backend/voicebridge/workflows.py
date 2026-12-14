@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from voicebridge.models import (
     Actor, AuditEvent, InstructionPreview, ProposedTask, Role,
-    NotificationRecord, TaskRecord, TaskStatus,
+    NotificationPreferences, NotificationRecord, TaskRecord, TaskStatus,
 )
 from voicebridge.store import Store
 
@@ -126,7 +126,9 @@ class WorkflowService:
             raise WorkflowError("A tenant identity is required to create assigned-task notifications.")
         self.store.add_tasks(tasks)
         for task in tasks:
-            if task.assignee:
+            if task.assignee and self.store.get_notification_preferences(
+                actor.tenant_id, task.assignee, Role.teacher.value
+            ).task_assigned_in_app:
                 self.store.add_notification(NotificationRecord(
                     tenant_id=actor.tenant_id,
                     recipient_id=task.assignee,
