@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from typing import Annotated
+import os\nfrom ipaddress import ip_address\nfrom typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 
-from voicebridge.models import Actor, ClarificationResolution, InstructionInput, Role
+from voicebridge.models import (Actor, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role)
 from voicebridge.store import Store
-from voicebridge.workflows import WorkflowError, WorkflowService
+from voicebridge.workflows import WorkflowError, WorkflowService\nfrom voicebridge.device_gateway import DeviceGateway, DeviceGatewayError
 
 app = FastAPI(
     title="VOICEBRIDGE API",
@@ -14,7 +14,7 @@ app = FastAPI(
     description="Permission-based school workflow foundation. Development identity headers are not production authentication.",
 )
 store = Store()
-service = WorkflowService(store)
+service = WorkflowService(store)\ndevices = DeviceGateway(store)
 
 
 def current_actor(
@@ -108,3 +108,70 @@ def list_audit(
     if actor.role not in (Role.principal, Role.admin):
         raise HTTPException(status_code=403, detail="Only principals and admins can view audit events.")
     return {"events": store.list_audit(limit=limit)}
+
+
+def require_local_device_development(request: Request) -> None:
+    if os.getenv("VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION", "").lower() != "true":
+        raise HTTPException(status_code=503, detail="Device registration is disabled.")
+    if os.getenv("VOICEBRIDGE_ENV", "development").lower() == "production":
+        raise HTTPException(status_code=503, detail="Development device registration is unavailable in production.")
+    host = request.client.host if request.client else ""
+    if host == "testclient":
+        return
+    try:
+        if not ip_address(host).is_loopback:
+            raise HTTPException(status_code=403, detail="Development device endpoints are local-only.")
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Development device endpoints are local-only.") from exc
+
+
+@app.post("/v1/devices/pairing-codes", response_model=PairingCodeResponse)
+def issue_device_pairing_code(request: Request, actor: Annotated[Actor, Depends(current_actor)]):
+    require_local_device_development(request)
+    if actor.role not in (Role.principal, Role.admin):
+        raise HTTPException(status_code=403, detail="Only principals and admins can pair devices.")
+    code, expires_at = devices.issue_pairing_code(actor)
+    return PairingCodeResponse(pairing_code=code, expires_at=expires_at)
+
+
+@app.post("/v1/devices/claim")
+def claim_device(request: Request, body: DeviceClaimInput):
+    require_local_device_development(request)
+    try:
+        device, token = devices.claim(body)
+        return {"device": device, "device_token": token}
+    except DeviceGatewayError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/v1/devices")
+def list_devices(request: Request, actor: Annotated[Actor, Depends(current_actor)]):
+    require_local_device_development(request)
+    if actor.role not in (Role.principal, Role.admin):
+        raise HTTPException(status_code=403, detail="Only principals and admins can list devices.")
+    return {"devices": devices.store.list_devices()}
+
+
+@app.post("/v1/devices/heartbeat")
+def device_heartbeat(request: Request, body: DeviceHeartbeatInput,
+                     authorization: Annotated[str | None, Header()] = None):
+    require_local_device_development(request)
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Device bearer credential is required.")
+    try:
+        return devices.heartbeat(authorization[7:].strip(), body.state)
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+@app.delete("/v1/devices/{device_id}")
+def revoke_device(device_id: str, request: Request,
+                  actor: Annotated[Actor, Depends(current_actor)]):
+    require_local_device_development(request)
+    if actor.role != Role.admin:
+        raise HTTPException(status_code=403, detail="Only admins can revoke devices.")
+    try:
+        devices.revoke(actor, device_id)
+        return {"device_id": device_id, "revoked": True}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
