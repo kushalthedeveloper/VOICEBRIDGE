@@ -33,3 +33,8 @@ Use `--once` to send one heartbeat and exit. The normal interval must be between
 - No remote commands, shell, file transfer, screen capture, or printer control.
 - The token is supplied through an environment variable in this prototype. Use a managed OS credential store before unattended deployment.
 - Do not run it on devices you do not own or administer.
+
+
+## Optional printer status
+
+The agent performs only a fixed, read-only Windows spooler query. It sends printer queue names, status, queued-job counts and default flags only if the device was paired with the `printer.status.read` capability. It never sends print jobs, documents, file contents or credentials in printer telemetry. The feature does not print, pause, resume or cancel jobs.
