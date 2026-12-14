@@ -10,6 +10,12 @@ VOICEBRIDGE is an early prototype. Do not connect production devices or store re
 - Device pairing is an opt-in local-only development prototype. It relies on the spoofable development identity headers for pairing authorization and must never be enabled on a public or production service.
 - The device gateway currently accepts only read-only status capability declarations. It does not execute device commands.
 
+## Authentication configuration
+
+The API now supports OIDC bearer validation when `VOICEBRIDGE_AUTH_MODE=oidc`. Production must set `VOICEBRIDGE_ENV=production` and configure issuer, audience, JWKS URL, and the deployment's tenant ID. JWT algorithms are restricted to RS256 and ES256; issuer, audience, expiry, issued-at, subject, tenant, and role are checked. The default role claim is `role`; the default tenant claim is `tenant_id`. Custom claim names can be configured with `VOICEBRIDGE_ROLE_CLAIM` and `VOICEBRIDGE_TENANT_CLAIM`.
+
+This prototype is single-tenant per deployment/database. Do not place multiple schools in one shared database until tenant-scoped persistence and resource authorization have been implemented and reviewed.
+
 ## Required before production
 
 1. Integrate a maintained OIDC identity provider; validate issuer, audience, signature, expiry, and tenant membership.
