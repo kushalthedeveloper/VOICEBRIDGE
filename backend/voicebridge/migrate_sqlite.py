@@ -12,7 +12,7 @@ from sqlalchemy.engine import Engine
 
 from voicebridge.store import Store
 
-DATA_TABLES = ("previews", "tasks", "audit", "device_pairings", "devices", "device_credentials")
+DATA_TABLES = ("previews", "tasks", "audit", "device_pairings", "devices", "device_credentials", "notifications")
 
 
 def _sqlite_engine(path: str) -> Engine:
@@ -72,7 +72,9 @@ def migrate_sqlite(
         source_tables = set(source_inspector.get_table_names())
         destination_tables = set(destination_inspector.get_table_names())
 
-        missing = set(DATA_TABLES) - source_tables
+        # Older VOICEBRIDGE databases predate optional notification storage.
+        # Treat an absent source notifications table as empty; never omit a present table.
+        missing = set(DATA_TABLES[:-1]) - source_tables
         if missing:
             raise RuntimeError(f"Source database is missing required tables: {sorted(missing)}")
         missing_destination = set(DATA_TABLES) - destination_tables
@@ -87,6 +89,13 @@ def migrate_sqlite(
 
         with source.connect() as source_db, destination.engine.connect() as target_db:
             for table in DATA_TABLES:
+                if table not in source_tables:
+                    copy_columns[table] = []
+                    source_counts[table] = 0
+                    destination_counts[table] = target_db.execute(
+                        text(f"SELECT COUNT(*) FROM {table}")
+                    ).scalar_one()
+                    continue
                 source_columns = [column["name"] for column in source_inspector.get_columns(table)]
                 target_columns = {column["name"] for column in destination_inspector.get_columns(table)}
                 unsupported = sorted(set(source_columns) - target_columns)
