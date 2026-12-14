@@ -4,6 +4,7 @@ import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 
 const TOKEN_KEY = "voicebridge.device_token";
 const DEVICE_ID_KEY = "voicebridge.device_id";
+const CAPABILITIES_KEY = "voicebridge.device_capabilities";
 
 function assertNativeSecureStorage() {
   if (!Capacitor.isNativePlatform()) {
@@ -57,9 +58,11 @@ export async function pairNativeDevice(apiBase: string, pairingCode: string, nam
   try {
     await SecureStoragePlugin.set({ key: TOKEN_KEY, value: body.device_token });
     await SecureStoragePlugin.set({ key: DEVICE_ID_KEY, value: body.device.device_id });
+    await SecureStoragePlugin.set({ key: CAPABILITIES_KEY, value: JSON.stringify(body.device.capabilities || []) });
   } catch {
     await SecureStoragePlugin.remove({ key: TOKEN_KEY }).catch(() => undefined);
     await SecureStoragePlugin.remove({ key: DEVICE_ID_KEY }).catch(() => undefined);
+    await SecureStoragePlugin.remove({ key: CAPABILITIES_KEY }).catch(() => undefined);
     throw new Error(`The server paired this phone, but native secure storage failed. Ask an administrator to revoke device ${body.device.device_id} before retrying.`);
   }
   return body.device as { device_id: string; name: string };
@@ -72,9 +75,12 @@ export async function sendNativeDeviceHeartbeat(apiBase: string): Promise<void> 
   if (!stored.value) throw new Error("This phone has no stored pairing credential.");
 
   // Read battery information only after the user explicitly taps the heartbeat button.
-  // If the OS cannot provide it, send a basic status heartbeat instead.
+  // Older pairings without this capability continue sending a basic heartbeat.
+  const capabilityRecord = await SecureStoragePlugin.get({ key: CAPABILITIES_KEY }).catch(() => ({ value: "[]" }));
   let batteryStatus: { level_percent: number; is_charging: boolean } | undefined;
   try {
+    const capabilities = JSON.parse(capabilityRecord.value || "[]") as string[];
+    if (!capabilities.includes("battery.status.read")) throw new Error("battery capability not enrolled");
     const battery = await Device.getBatteryInfo();
     if (Number.isFinite(battery.batteryLevel) && typeof battery.isCharging === "boolean") {
       batteryStatus = {
