@@ -146,6 +146,57 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  function toggleVoiceCapture() {
+    if (listening) {
+      voiceRecognizer.current?.stop();
+      setListening(false);
+      setVoiceStatus("Voice capture stopped.");
+      return;
+    }
+
+    const browserWindow = window as Window & {
+      SpeechRecognition?: VoiceRecognitionConstructor;
+      webkitSpeechRecognition?: VoiceRecognitionConstructor;
+    };
+    const Recognition = browserWindow.SpeechRecognition || browserWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setVoiceStatus("Voice input is not supported in this browser. Type the instruction instead.");
+      return;
+    }
+
+    const recognition = new Recognition();
+    recognition.lang = voiceLanguage;
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = event => {
+      const transcript = event.results[0]?.[0]?.transcript?.trim();
+      if (transcript) {
+        setInstruction(current => [current, transcript].filter(Boolean).join(" "));
+        setVoiceStatus("Transcript added to the draft. Review it before approval.");
+      }
+    };
+    recognition.onerror = event => {
+      setVoiceStatus("Voice input failed: " + event.error + ". You can type the instruction instead.");
+      setListening(false);
+    };
+    recognition.onend = () => {
+      setListening(false);
+      voiceRecognizer.current = null;
+    };
+    voiceRecognizer.current = recognition;
+    setListening(true);
+    setVoiceStatus("Microphone active for one instruction. Speak now.");
+    try {
+      recognition.start();
+    } catch {
+      setListening(false);
+      voiceRecognizer.current = null;
+      setVoiceStatus("Could not start microphone capture. Check browser permission and try again.");
+    }
+  }
+
+  useEffect(() => () => voiceRecognizer.current?.stop(), []);
   return (
     <main className="shell">
       <header className="topbar">
@@ -181,7 +232,7 @@ export default function App() {
           <button type="button" className={`voice-button ${listening ? "listening" : ""}`} onClick={toggleVoiceCapture}>
             {listening ? "Stop microphone" : "Speak instruction"} <b>{listening ? "■" : "●"}</b>
           </button>
-          <span>One-time capture only. Review the transcript before approval.</span>
+          <span>One-time mic capture. Browser speech services may process audio; avoid student-sensitive details.</span>
         </div>
         {voiceStatus && <p className="voice-status" aria-live="polite">{voiceStatus}</p>}
         <textarea value={instruction} onChange={e => setInstruction(e.target.value)} placeholder="Example: Prepare the science timetable and share it with all teachers by Friday." rows={4} />
