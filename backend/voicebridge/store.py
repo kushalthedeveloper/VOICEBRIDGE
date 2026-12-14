@@ -10,13 +10,13 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
-from voicebridge.models import AuditEvent, InstructionPreview, TaskRecord
+from voicebridge.models import AuditEvent, InstructionPreview, NotificationRecord, TaskRecord
 
 
 class Store:
     """Versioned SQL store supporting SQLite development and PostgreSQL deployments."""
 
-    SCHEMA_VERSION = 2
+    SCHEMA_VERSION = 3
 
     def __init__(self, database_path: str | None = None) -> None:
         configured_url = "" if database_path is not None else os.getenv("VOICEBRIDGE_DATABASE_URL", "").strip()
@@ -103,6 +103,17 @@ class Store:
                     token_hash TEXT NOT NULL UNIQUE,
                     expires_at TEXT NOT NULL DEFAULT '1970-01-01T00:00:00+00:00',
                     revoked_at TEXT
+                )
+            """))
+            db.execute(text("""
+                CREATE TABLE IF NOT EXISTS notifications (
+                    notification_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL,
+                    recipient_id TEXT NOT NULL,
+                    recipient_role TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    read_at TEXT,
+                    payload TEXT NOT NULL
                 )
             """))
             db.execute(text("""
@@ -233,6 +244,61 @@ class Store:
         events = [AuditEvent.model_validate_json(row["payload"]) for row in rows]
         events.sort(key=lambda event: event.created_at, reverse=True)
         return events[:limit]
+
+    def add_notification(self, notification: NotificationRecord) -> None:
+        with self._lock, self.engine.begin() as db:
+            db.execute(
+                text("INSERT INTO notifications "
+                     "(notification_id, tenant_id, recipient_id, recipient_role, created_at, read_at, payload) "
+                     "VALUES (:id, :tenant, :recipient, :role, :created, :read_at, :payload)"),
+                {
+                    "id": notification.notification_id,
+                    "tenant": notification.tenant_id,
+                    "recipient": notification.recipient_id,
+                    "role": notification.recipient_role.value,
+                    "created": notification.created_at.isoformat(),
+                    "read_at": notification.read_at.isoformat() if notification.read_at else None,
+                    "payload": notification.model_dump_json(),
+                },
+            )
+
+    def list_notifications(
+        self, tenant_id: str, recipient_id: str, recipient_role: str, limit: int = 100
+    ) -> list[NotificationRecord]:
+        with self.engine.connect() as db:
+            rows = db.execute(
+                text("SELECT payload FROM notifications "
+                     "WHERE tenant_id = :tenant AND recipient_id = :recipient "
+                     "AND recipient_role = :role ORDER BY created_at DESC LIMIT :limit"),
+                {"tenant": tenant_id, "recipient": recipient_id,
+                 "role": recipient_role, "limit": limit},
+            ).mappings().all()
+        return [NotificationRecord.model_validate_json(row["payload"]) for row in rows]
+
+    def mark_notification_read(
+        self, notification_id: str, tenant_id: str, recipient_id: str,
+        recipient_role: str, read_at: str
+    ) -> NotificationRecord | None:
+        with self._lock, self.engine.begin() as db:
+            row = db.execute(
+                text("SELECT payload FROM notifications WHERE notification_id = :id "
+                     "AND tenant_id = :tenant AND recipient_id = :recipient "
+                     "AND recipient_role = :role"),
+                {"id": notification_id, "tenant": tenant_id,
+                 "recipient": recipient_id, "role": recipient_role},
+            ).mappings().first()
+            if row is None:
+                return None
+            notification = NotificationRecord.model_validate_json(row["payload"])
+            if notification.read_at is None:
+                notification.read_at = datetime.fromisoformat(read_at)
+                db.execute(
+                    text("UPDATE notifications SET read_at = :read_at, payload = :payload "
+                         "WHERE notification_id = :id"),
+                    {"read_at": read_at, "payload": notification.model_dump_json(),
+                     "id": notification_id},
+                )
+            return notification
 
     def create_device_pairing(
         self, code_hash: str, created_by: str, created_by_role: str, expires_at: str
