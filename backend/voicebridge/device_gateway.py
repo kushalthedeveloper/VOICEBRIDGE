@@ -27,7 +27,7 @@ class DeviceGateway:
     def issue_pairing_code(self, actor: Actor):
         code = secrets.token_urlsafe(32)
         expires_at = utc_now() + timedelta(minutes=5)
-        self.store.create_device_pairing(_sha256(code), actor.actor_id, expires_at.isoformat())
+        self.store.create_device_pairing(_sha256(code), actor.actor_id, actor.role.value, expires_at.isoformat())
         self.store.add_audit(AuditEvent(
             actor_id=actor.actor_id, actor_role=actor.role,
             action="device.pairing_code_issued", resource_id="pending",
@@ -46,13 +46,19 @@ class DeviceGateway:
             capabilities=sorted(set(body.capabilities)), paired_by="pending",
             paired_at=now,
         )
-        created_by = self.store.claim_device_pairing(
+        pairing_owner = self.store.claim_device_pairing(
             _sha256(body.pairing_code), device, _sha256(token), now.isoformat()
         )
-        if created_by is None:
+        if pairing_owner is None:
             raise DeviceGatewayError("Pairing code is invalid, expired, or already used.")
+        created_by, created_by_role = pairing_owner
         device.paired_by = created_by
         self.store.update_device(device)
+        self.store.add_audit(AuditEvent(
+            actor_id=created_by, actor_role=created_by_role,
+            action="device.paired", resource_id=device.device_id,
+            details={"platform": device.platform, "capabilities": device.capabilities},
+        ))
         return device, token
 
     def heartbeat(self, token: str, state: DeviceState):
