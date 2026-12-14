@@ -21,6 +21,14 @@ type Task = {
   status: "pending" | "in_progress" | "completed" | "blocked";
 };
 
+type NotificationPreferences = {
+  tenant_id: string;
+  recipient_id: string;
+  recipient_role: Role;
+  task_assigned_in_app: boolean;
+  updated_at: string;
+};
+
 type Notification = {
   notification_id: string;
   category: string;
@@ -73,6 +81,7 @@ export default function App() {
   const [deadline, setDeadline] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences | null>(null);
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -128,12 +137,34 @@ export default function App() {
   }
 
   async function refreshNotifications() {
-    if (DEMO_MODE || !oidcUser) { setNotifications([]); return; }
+    if (DEMO_MODE || !oidcUser) { setNotifications([]); setNotificationPreferences(null); return; }
     try {
-      const result = await request<{ notifications: Notification[] }>("/v1/notifications");
-      setNotifications(result.notifications);
+      const [inbox, settings] = await Promise.all([
+        request<{ notifications: Notification[] }>("/v1/notifications"),
+        request<{ preferences: NotificationPreferences }>("/v1/notification-preferences")
+      ]);
+      setNotifications(inbox.notifications);
+      setNotificationPreferences(settings.preferences);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load notifications.");
+    }
+  }
+
+  async function updateTaskNotificationPreference(enabled: boolean) {
+    if (!notificationPreferences) return;
+    setNotificationBusy(true);
+    setError("");
+    try {
+      const result = await request<{ preferences: NotificationPreferences }>(
+        "/v1/notification-preferences",
+        { method: "PUT", body: JSON.stringify({ ...notificationPreferences, task_assigned_in_app: enabled }) }
+      );
+      setNotificationPreferences(result.preferences);
+      setNotice(enabled ? "Task assignment notifications enabled." : "Task assignment notifications disabled.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update notification preferences.");
+    } finally {
+      setNotificationBusy(false);
     }
   }
 
@@ -537,6 +568,15 @@ export default function App() {
           <div><p className="eyebrow">PERSONAL INBOX</p><h2>Notifications</h2></div>
           <button className="refresh" disabled={notificationBusy} onClick={refreshNotifications}>↻ Refresh</button>
         </div>
+        {notificationPreferences && <label className="notification-preference">
+          <input
+            type="checkbox"
+            checked={notificationPreferences.task_assigned_in_app}
+            disabled={notificationBusy}
+            onChange={event => void updateTaskNotificationPreference(event.target.checked)}
+          />
+          <span><strong>Task assignment alerts</strong><small>Show an in-app notification when work is assigned to you.</small></span>
+        </label>}
         {notifications.length === 0 ? <div className="empty"><span>✉</span><strong>No notifications</strong><p>Assigned work will appear here after an instruction is approved.</p></div> :
           <div className="notification-list">{notifications.map(item => <article className={`notification ${item.read_at ? "read" : "unread"}`} key={item.notification_id}>
             <div className="notification-copy"><strong>{item.title}</strong><p>{item.message}</p><small>{new Date(item.created_at).toLocaleString()} · {item.delivery_status === "in_app_available" ? "Available in this inbox" : item.delivery_status}</small></div>
