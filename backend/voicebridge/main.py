@@ -71,6 +71,13 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": "voicebridge-api"}
 
 
+@app.get("/ready")
+def readiness() -> dict[str, str]:
+    if not store.check_health():
+        raise HTTPException(status_code=503, detail="Database is not ready.")
+    return {"status": "ready", "service": "voicebridge-api", "database": "ok"}
+
+
 @app.post("/v1/instructions/preview")
 def preview_instruction(
     body: InstructionInput,
