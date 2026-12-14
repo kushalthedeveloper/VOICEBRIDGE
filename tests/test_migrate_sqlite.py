@@ -81,3 +81,27 @@ def test_sqlite_migration_refuses_nonempty_destination(tmp_path):
 
     with pytest.raises(RuntimeError, match="Destination is not empty"):
         migrate_sqlite(str(source), _url(destination), apply=True)
+
+
+def test_sqlite_migration_rolls_back_all_tables_on_insert_failure(tmp_path):
+    source = tmp_path / "source.sqlite3"
+    destination = tmp_path / "destination.sqlite3"
+    _seed(source)
+    Store(str(destination))
+    with sqlite3.connect(destination) as db:
+        db.execute(
+            "CREATE TRIGGER reject_task BEFORE INSERT ON tasks "
+            "BEGIN SELECT RAISE(ABORT, 'simulated destination failure'); END"
+        )
+
+    with pytest.raises(Exception, match="simulated destination failure"):
+        migrate_sqlite(str(source), _url(destination), apply=True)
+
+    engine = create_engine(_url(destination))
+    try:
+        with engine.connect() as db:
+            assert db.execute(text("SELECT COUNT(*) FROM previews")).scalar_one() == 0
+            assert db.execute(text("SELECT COUNT(*) FROM tasks")).scalar_one() == 0
+            assert db.execute(text("SELECT COUNT(*) FROM audit")).scalar_one() == 0
+    finally:
+        engine.dispose()
