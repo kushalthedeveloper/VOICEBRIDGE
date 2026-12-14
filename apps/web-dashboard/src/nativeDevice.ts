@@ -53,8 +53,14 @@ export async function pairNativeDevice(apiBase: string, pairingCode: string, nam
   }
   // Persist the bearer token only in Android Keystore / iOS Keychain.
   // The plugin's web fallback is never called by this module.
-  await SecureStoragePlugin.set({ key: TOKEN_KEY, value: body.device_token });
-  await SecureStoragePlugin.set({ key: DEVICE_ID_KEY, value: body.device.device_id });
+  try {
+    await SecureStoragePlugin.set({ key: TOKEN_KEY, value: body.device_token });
+    await SecureStoragePlugin.set({ key: DEVICE_ID_KEY, value: body.device.device_id });
+  } catch {
+    await SecureStoragePlugin.remove({ key: TOKEN_KEY }).catch(() => undefined);
+    await SecureStoragePlugin.remove({ key: DEVICE_ID_KEY }).catch(() => undefined);
+    throw new Error(`The server paired this phone, but native secure storage failed. Ask an administrator to revoke device ${body.device.device_id} before retrying.`);
+  }
   return body.device as { device_id: string; name: string };
 }
 
