@@ -92,6 +92,11 @@ class DeviceState(str, Enum):
     offline = "offline"
 
 
+class BatteryStatus(BaseModel):
+    level_percent: int = Field(ge=0, le=100)
+    is_charging: bool
+
+
 class PrinterStatus(BaseModel):
     printer_name: str = Field(min_length=1, max_length=120)
     status: str = Field(default="unknown", max_length=80)
@@ -109,6 +114,7 @@ class DeviceRecord(BaseModel):
     paired_at: datetime = Field(default_factory=utc_now)
     last_seen_at: datetime | None = None
     printer_status: list[PrinterStatus] = Field(default_factory=list, max_length=20)
+    battery_status: BatteryStatus | None = None
     revoked_at: datetime | None = None
 
 
@@ -122,6 +128,7 @@ class DeviceClaimInput(BaseModel):
 class DeviceHeartbeatInput(BaseModel):
     state: DeviceState = DeviceState.online
     printer_status: list[PrinterStatus] | None = Field(default=None, max_length=20)
+    battery_status: BatteryStatus | None = None
 
 
 class PairingCodeResponse(BaseModel):
