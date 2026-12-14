@@ -71,7 +71,7 @@ After revocation, the same device credential must fail heartbeat authentication.
 
 - Pairing and heartbeat endpoints are local-only and disabled by default.
 - Development actor headers are not authentication.
-- Only explicitly paired status capabilities are accepted. `battery.status.read` enables phone battery percentage/charging telemetry; `printer.status.read` enables Windows printer telemetry.
+- Device-list responses classify heartbeat freshness as `fresh` (last heartbeat within 180 seconds), `stale` (older heartbeat), or `never_seen` (no heartbeat). This is derived at read time; stale detection does not rewrite the stored device state.\n\nOnly explicitly paired status capabilities are accepted. `battery.status.read` enables phone battery percentage/charging telemetry; `printer.status.read` enables Windows printer telemetry.
 - The Windows agent can query locally installed printer queues using a fixed read-only Windows spooler query. It reports queue name, status, queued-job count, and default-printer flag; it does not print, cancel, or modify jobs.
 - No arbitrary remote commands, file access, screen capture, or printer execution are supported.
 - Do not use real school accounts, student data, or production devices.
