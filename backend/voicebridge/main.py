@@ -133,11 +133,17 @@ def list_audit(
     return {"events": store.list_audit(limit=limit)}
 
 
-def require_local_device_development(request: Request) -> None:
+def require_device_gateway_access(request: Request) -> None:
+    environment = os.getenv("VOICEBRIDGE_ENV", "development").lower()
+    auth_mode = os.getenv("VOICEBRIDGE_AUTH_MODE", "development").lower()
+    if environment == "production":
+        if auth_mode != "oidc":
+            raise HTTPException(status_code=503, detail="Production device access requires OIDC authentication.")
+        if request.url.scheme != "https":
+            raise HTTPException(status_code=403, detail="Production device access requires HTTPS.")
+        return
     if os.getenv("VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION", "").lower() != "true":
         raise HTTPException(status_code=503, detail="Device registration is disabled.")
-    if os.getenv("VOICEBRIDGE_ENV", "development").lower() == "production":
-        raise HTTPException(status_code=503, detail="Development device registration is unavailable in production.")
     host = request.client.host if request.client else ""
     if host == "testclient":
         return
@@ -150,7 +156,7 @@ def require_local_device_development(request: Request) -> None:
 
 @app.post("/v1/devices/pairing-codes", response_model=PairingCodeResponse)
 def issue_device_pairing_code(request: Request, actor: Annotated[Actor, Depends(current_actor)]):
-    require_local_device_development(request)
+    require_device_gateway_access(request)
     if actor.role not in (Role.principal, Role.admin):
         raise HTTPException(status_code=403, detail="Only principals and admins can pair devices.")
     code, expires_at = devices.issue_pairing_code(actor)
@@ -159,17 +165,17 @@ def issue_device_pairing_code(request: Request, actor: Annotated[Actor, Depends(
 
 @app.post("/v1/devices/claim")
 def claim_device(request: Request, body: DeviceClaimInput):
-    require_local_device_development(request)
+    require_device_gateway_access(request)
     try:
-        device, token = devices.claim(body)
-        return {"device": device, "device_token": token}
+        device, token, token_expires_at = devices.claim(body)
+        return {"device": device, "device_token": token, "device_token_expires_at": token_expires_at}
     except DeviceGatewayError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/v1/devices")
 def list_devices(request: Request, actor: Annotated[Actor, Depends(current_actor)]):
-    require_local_device_development(request)
+    require_device_gateway_access(request)
     if actor.role not in (Role.principal, Role.admin):
         raise HTTPException(status_code=403, detail="Only principals and admins can list devices.")
     return {"devices": devices.store.list_devices()}
@@ -178,7 +184,7 @@ def list_devices(request: Request, actor: Annotated[Actor, Depends(current_actor
 @app.post("/v1/devices/heartbeat")
 def device_heartbeat(request: Request, body: DeviceHeartbeatInput,
                      authorization: Annotated[str | None, Header()] = None):
-    require_local_device_development(request)
+    require_device_gateway_access(request)
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Device bearer credential is required.")
     try:
@@ -190,7 +196,7 @@ def device_heartbeat(request: Request, body: DeviceHeartbeatInput,
 @app.delete("/v1/devices/{device_id}")
 def revoke_device(device_id: str, request: Request,
                   actor: Annotated[Actor, Depends(current_actor)]):
-    require_local_device_development(request)
+    require_device_gateway_access(request)
     if actor.role != Role.admin:
         raise HTTPException(status_code=403, detail="Only admins can revoke devices.")
     try:
