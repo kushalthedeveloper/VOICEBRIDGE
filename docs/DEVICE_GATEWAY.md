@@ -71,13 +71,13 @@ After revocation, the same device credential must fail heartbeat authentication.
 
 - Pairing and heartbeat endpoints are local-only and disabled by default.
 - Development actor headers are not authentication.
-- Only explicitly paired status capabilities are accepted. Add `printer.status.read` to a Windows device claim to enable printer telemetry.
+- Only explicitly paired status capabilities are accepted. `battery.status.read` enables phone battery percentage/charging telemetry; `printer.status.read` enables Windows printer telemetry.
 - The Windows agent can query locally installed printer queues using a fixed read-only Windows spooler query. It reports queue name, status, queued-job count, and default-printer flag; it does not print, cancel, or modify jobs.
 - No arbitrary remote commands, file access, screen capture, or printer execution are supported.
 - Do not use real school accounts, student data, or production devices.
 
 
-## Optional read-only Windows printer status
+## Optional manual phone battery status\n\nThe Android/iOS app is paired with `device.status.read` and `battery.status.read`. Battery percentage and charging state are read only when the user taps **Send status heartbeat** and are sent in that request. There is no background battery polling or continuous tracking. Devices without `battery.status.read` are rejected if they submit battery telemetry.\n\n## Optional read-only Windows printer status
 
 When claiming a Windows PC, include the explicit capability `printer.status.read` alongside `device.status.read`. On its next heartbeat the Windows agent checks the enrolled capability list and, only when authorized, runs a fixed read-only `Get-Printer` query on that PC. It reports at most 20 local queues with their name, status, queued-job count and default flag. No print jobs are submitted, cancelled, or modified. The dashboard displays the most recently reported queue status.
 
