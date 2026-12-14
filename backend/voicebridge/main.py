@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-import os\nfrom ipaddress import ip_address\nfrom typing import Annotated
+import os
+from ipaddress import ip_address
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 
 from voicebridge.models import (Actor, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role)
 from voicebridge.store import Store
-from voicebridge.workflows import WorkflowError, WorkflowService\nfrom voicebridge.device_gateway import DeviceGateway, DeviceGatewayError
+from voicebridge.workflows import WorkflowError, WorkflowService
+from voicebridge.device_gateway import DeviceGateway, DeviceGatewayError
 
 app = FastAPI(
     title="VOICEBRIDGE API",
@@ -14,7 +17,8 @@ app = FastAPI(
     description="Permission-based school workflow foundation. Development identity headers are not production authentication.",
 )
 store = Store()
-service = WorkflowService(store)\ndevices = DeviceGateway(store)
+service = WorkflowService(store)
+devices = DeviceGateway(store)
 
 
 def current_actor(
