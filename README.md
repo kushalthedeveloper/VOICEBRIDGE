@@ -109,11 +109,15 @@ The API supports an OIDC bearer-token mode. Configure `VOICEBRIDGE_AUTH_MODE=oid
 
 Use one VOICEBRIDGE deployment and database per school tenant in this prototype. Multi-tenant shared-database isolation is not implemented yet. Development identity headers are rejected when `VOICEBRIDGE_ENV=production`.
 
-## Local device-gateway prototype
+## Device gateway
 
-The device gateway supports one-time pairing codes (five-minute expiry), one-time credential delivery, hashed credential storage, heartbeat status, capability allowlisting, and administrator revocation. It is a local development prototype only.
+The gateway supports one-time pairing codes (five-minute expiry), one-time credential delivery, hashed credential storage, 90-day device credentials, heartbeat status, a read-only capability allowlist, and administrator revocation.
 
-To test it locally, set `VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION=true` and keep `VOICEBRIDGE_ENV` unset or set to `development`. The gateway rejects non-loopback requests and is disabled by default. The existing `X-Actor-Id` / `X-Actor-Role` headers are spoofable development identity, so do not expose this mode to a network or use it with real school data. Only read-only status capabilities are currently accepted; no remote commands are implemented.
+For local testing, see [the device-gateway test guide](docs/DEVICE_GATEWAY.md). Set `VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION=true`; keep the API bound to loopback. Development identity headers are spoofable and this mode is never suitable for a public network.
+
+For production remote pairing, configure `VOICEBRIDGE_ENV=production`, `VOICEBRIDGE_AUTH_MODE=oidc`, all OIDC settings above, and a correctly configured HTTPS reverse proxy. The API checks the request scheme before allowing production device-gateway access. Trust forwarded-protocol headers only from your reverse proxy. A device credential is returned once and expires after 90 days.
+
+Only read-only status capabilities are currently accepted. No remote commands, file access, arbitrary shell execution, or printer execution are implemented.
 
 ## Cross-platform applications
 
