@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import { Device } from "@capacitor/device";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 
 const TOKEN_KEY = "voicebridge.device_token";
@@ -69,7 +70,7 @@ export async function sendNativeDeviceHeartbeat(apiBase: string): Promise<void> 
   const base = normalizedApiBase(apiBase);
   const stored = await SecureStoragePlugin.get({ key: TOKEN_KEY });
   if (!stored.value) throw new Error("This phone has no stored pairing credential.");
-  const response = await fetch(`${base}/v1/devices/heartbeat`, {
+  const capabilitiesResponse = await fetch(`${base}/v1/devices/heartbeat`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -77,9 +78,36 @@ export async function sendNativeDeviceHeartbeat(apiBase: string): Promise<void> 
     },
     body: JSON.stringify({ state: "online" })
   });
-  const body = await response.json().catch(() => ({}));
-  if (response.status === 401 || response.status === 403) {
+  const body = await capabilitiesResponse.json().catch(() => ({}));
+  if (capabilitiesResponse.status === 401 || capabilitiesResponse.status === 403) {
     throw new Error("The phone credential is invalid or revoked. Ask an administrator to pair this phone again.");
   }
-  if (!response.ok) throw new Error(body.detail || `Heartbeat failed (${response.status}).`);
+  if (!capabilitiesResponse.ok) throw new Error(body.detail || `Heartbeat failed (${capabilitiesResponse.status}).`);
+
+  // Battery details are collected only when the user taps the heartbeat button.
+  // If the OS does not expose battery information, the basic heartbeat still succeeds.
+  try {
+    const battery = await Device.getBatteryInfo();
+    if (Number.isFinite(battery.batteryLevel) && typeof battery.isCharging === "boolean") {
+      const telemetryResponse = await fetch(`${base}/v1/devices/heartbeat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${stored.value}`
+        },
+        body: JSON.stringify({
+          state: "online",
+          battery_status: {
+            level_percent: Math.max(0, Math.min(100, Math.round(battery.batteryLevel * 100))),
+            is_charging: battery.isCharging
+          }
+        })
+      });
+      const telemetryBody = await telemetryResponse.json().catch(() => ({}));
+      if (!telemetryResponse.ok) throw new Error(telemetryBody.detail || `Battery status update failed (${telemetryResponse.status}).`);
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("battery.status.read")) throw error;
+    // Preserve the successful basic heartbeat when battery access is unavailable.
+  }
 }
