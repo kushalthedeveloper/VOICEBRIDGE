@@ -72,10 +72,16 @@ def migrate_sqlite(
 
         with source.connect() as source_db, destination.engine.connect() as target_db:
             for table in DATA_TABLES:
-                source_columns = {c["name"] for c in source_inspector.get_columns(table)}
-                target_columns = [c["name"] for c in destination_inspector.get_columns(table)]
-                common = [name for name in target_columns if name in source_columns]
-                copy_columns[table] = common
+                source_columns = [column["name"] for column in source_inspector.get_columns(table)]
+                target_columns = {column["name"] for column in destination_inspector.get_columns(table)}
+                unsupported = sorted(set(source_columns) - target_columns)
+                if unsupported:
+                    raise RuntimeError(
+                        f"Destination table {table} cannot preserve source columns: {unsupported}"
+                    )
+                # Copy every source column. New destination-only columns retain their
+                # schema defaults, but no source data is silently discarded.
+                copy_columns[table] = source_columns
                 source_counts[table] = source_db.execute(
                     text(f"SELECT COUNT(*) FROM {table}")
                 ).scalar_one()
