@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { SpeechRecognition } from "@capacitor-community/speech-recognition";
+import { User } from "oidc-client-ts";
+import { authManager, oidcConfigured, OIDC_ROLE_CLAIM } from "./auth";
 
 type Role = "principal" | "teacher" | "admin";
 type Preview = {
@@ -65,13 +67,23 @@ export default function App() {
   const [pairingCode, setPairingCode] = useState("");
   const [deviceBusy, setDeviceBusy] = useState(false);
   const [deviceNotice, setDeviceNotice] = useState("");
+  const [oidcUser, setOidcUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(DEMO_MODE);
   const voiceRecognizer = useRef<VoiceRecognition | null>(null);
 
-  const headers = useMemo(() => ({
-    "Content-Type": "application/json",
-    "X-Actor-Id": actorId,
-    "X-Actor-Role": role
-  }), [actorId, role]);
+  const headers = useMemo(() => {
+    if (DEMO_MODE) {
+      return {
+        "Content-Type": "application/json",
+        "X-Actor-Id": actorId,
+        "X-Actor-Role": role
+      };
+    }
+    return {
+      "Content-Type": "application/json",
+      ...(oidcUser?.access_token ? { Authorization: `Bearer ${oidcUser.access_token}` } : {})
+    };
+  }, [actorId, role, oidcUser]);
 
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const response = await fetch(API + path, {
@@ -93,7 +105,45 @@ export default function App() {
     }
   }
 
-  useEffect(() => { void refreshTasks(); }, [role, actorId]);
+  useEffect(() => {
+    if (!DEMO_MODE && !oidcUser) return;
+    void refreshTasks();
+  }, [role, actorId, oidcUser?.access_token]);
+
+  useEffect(() => {
+    if (DEMO_MODE) { setAuthReady(true); return; }
+    if (!authManager) { setAuthReady(true); return; }
+    let active = true;
+    void (async () => {
+      try {
+        const isCallback = window.location.pathname.endsWith("/auth/callback");
+        const user = isCallback
+          ? await authManager.signinRedirectCallback()
+          : await authManager.getUser();
+        if (!active) return;
+        if (isCallback) window.history.replaceState({}, document.title, import.meta.env.BASE_URL);
+        if (user && !user.expired) {
+          setOidcUser(user);
+          setActorId(user.profile.sub || "");
+          const claim = user.profile[OIDC_ROLE_CLAIM] as unknown;
+          const roleValue = Array.isArray(claim)
+            ? claim.find(value => value === "admin" || value === "principal" || value === "teacher")
+            : claim;
+          if (roleValue === "admin" || roleValue === "principal" || roleValue === "teacher") {
+            setRole(roleValue);
+          } else {
+            setRole("teacher");
+            setError(`Your identity provider must include an allowed '${OIDC_ROLE_CLAIM}' claim (admin, principal, or teacher).`);
+          }
+        }
+      } catch {
+        if (active) setError("Sign-in could not be completed. Check the identity-provider redirect URI and try again.");
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
 
   async function createPreview() {
     setBusy(true); setError(""); setNotice(""); setPreview(null);
@@ -149,6 +199,7 @@ export default function App() {
   }
 
   async function refreshDevices() {
+    if (!DEMO_MODE && !oidcUser) return;
     if (DEMO_MODE) {
       setDeviceNotice("Device registry is not connected in the public demo.");
       return;
@@ -318,11 +369,21 @@ export default function App() {
       void SpeechRecognition.stop().catch(() => undefined);
     }
   }, []);
+  if (!DEMO_MODE && !oidcConfigured) {
+    return <main className="shell auth-shell"><section className="panel auth-panel"><p className="eyebrow">SECURE ACCESS REQUIRED</p><h1>VOICEBRIDGE</h1><p>Production sign-in is not configured. The application will not use spoofable development identity headers.</p><p>Configure VITE_OIDC_AUTHORITY, VITE_OIDC_CLIENT_ID and the registered redirect URI before enabling real school accounts.</p></section></main>;
+  }
+  if (!DEMO_MODE && !authReady) {
+    return <main className="shell auth-shell"><section className="panel auth-panel"><p className="eyebrow">VOICEBRIDGE</p><h2>Checking secure sign-in…</h2></section></main>;
+  }
+  if (!DEMO_MODE && !oidcUser) {
+    return <main className="shell auth-shell"><section className="panel auth-panel"><p className="eyebrow">SCHOOL OPERATIONS</p><h1>VOICEBRIDGE</h1><p>Sign in with your school identity provider. Access is controlled by your assigned role.</p><button onClick={() => void authManager?.signinRedirect()}>Sign in securely <b>→</b></button>{error && <p className="auth-error">{error}</p>}</section></main>;
+  }
+
   return (
     <main className="shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">V</span><div><strong>VOICEBRIDGE</strong><small>CONTROL CENTER</small></div></div>
-        <div className="connection"><i /> {DEMO_MODE ? "Interactive demo" : "Local API"}</div>
+        <div className="connection"><i /> {DEMO_MODE ? "Interactive demo" : "Authenticated"} {!DEMO_MODE && <button className="signout" onClick={() => void authManager?.signoutRedirect()}>Sign out</button>}</div>
       </header>
 
       {DEMO_MODE && <div className="demo-banner">PUBLIC DEMO · Sample data stays in this browser session. No real school accounts, notifications, or device actions are connected.</div>}
@@ -336,11 +397,11 @@ export default function App() {
         <div className="hero-stat"><span>01</span><small>WORKFLOW ENGINE<br />ACTIVE PROTOTYPE</small></div>
       </section>
 
-      <section className="identity panel">
+      {DEMO_MODE && <section className="identity panel">
         <div><label htmlFor="actor">DEVELOPMENT IDENTITY</label><input id="actor" value={actorId} onChange={e => setActorId(e.target.value)} /></div>
         <div><label htmlFor="role">ROLE</label><select id="role" value={role} onChange={e => { setRole(e.target.value as Role); setActorId(e.target.value === "teacher" ? "teacher-demo" : "principal-demo"); }}><option value="principal">Principal</option><option value="teacher">Teacher</option><option value="admin">Admin</option></select></div>
         <p>Demo headers only — not production authentication.</p>
-      </section>
+      </section>}
 
       {role !== "teacher" && <section className="panel composer">
         <div className="section-heading"><div><p className="eyebrow">INSTRUCTION COMPOSER</p><h2>What needs to happen?</h2></div><span className="step">01 / DRAFT</span></div>
