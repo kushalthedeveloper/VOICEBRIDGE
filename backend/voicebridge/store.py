@@ -160,6 +160,7 @@ class Store:
                 "SELECT created_by, created_by_role FROM device_pairings WHERE code_hash = ?",
                 (code_hash,),
             ).fetchone()
+            device.paired_by = row["created_by"]
             db.execute(
                 "INSERT INTO devices(device_id, payload) VALUES (?, ?)",
                 (device.device_id, device.model_dump_json()),
