@@ -26,6 +26,20 @@ def _seed(source_path):
             "INSERT INTO audit(event_id, payload) VALUES (?, ?)",
             ("audit-1", '{"event_id":"audit-1"}'),
         )
+        db.execute(
+            "INSERT INTO device_pairings(code_hash, created_by, created_by_role, expires_at, claimed_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            ("code-hash", "admin-1", "principal", "2099-01-01T00:00:00+00:00", None),
+        )
+        db.execute(
+            "INSERT INTO devices(device_id, payload) VALUES (?, ?)",
+            ("device-1", '{"device_id":"device-1"}'),
+        )
+        db.execute(
+            "INSERT INTO device_credentials(device_id, token_hash, expires_at, revoked_at) "
+            "VALUES (?, ?, ?, ?)",
+            ("device-1", "token-hash", "2099-01-01T00:00:00+00:00", None),
+        )
 
 
 def test_sqlite_migration_preflight_does_not_copy_rows(tmp_path):
@@ -64,6 +78,9 @@ def test_sqlite_migration_apply_copies_and_verifies_rows(tmp_path):
             ).scalar_one() == '{"preview_id":"preview-1"}'
             assert db.execute(text("SELECT COUNT(*) FROM tasks")).scalar_one() == 1
             assert db.execute(text("SELECT COUNT(*) FROM audit")).scalar_one() == 1
+            assert db.execute(text("SELECT COUNT(*) FROM device_pairings")).scalar_one() == 1
+            assert db.execute(text("SELECT COUNT(*) FROM devices")).scalar_one() == 1
+            assert db.execute(text("SELECT COUNT(*) FROM device_credentials")).scalar_one() == 1
     finally:
         engine.dispose()
 
