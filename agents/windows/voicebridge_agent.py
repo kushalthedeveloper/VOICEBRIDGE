@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import ssl
+import subprocess
 import time
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
@@ -27,9 +28,54 @@ def validate_api_url(api_url: str) -> str:
     return api_url.rstrip("/")
 
 
-def build_heartbeat_request(api_url: str, token: str) -> Request:
+def normalize_printer_status(raw: object) -> list[dict]:
+    if isinstance(raw, dict):
+        rows = [raw]
+    elif isinstance(raw, list):
+        rows = raw
+    else:
+        return []
+    result = []
+    for row in rows[:20]:
+        if not isinstance(row, dict) or not isinstance(row.get("Name"), str):
+            continue
+        name = row["Name"].strip()[:120]
+        if not name:
+            continue
+        try:
+            jobs = max(0, min(10000, int(row.get("JobCount") or 0)))
+        except (TypeError, ValueError):
+            jobs = 0
+        result.append({
+            "printer_name": name,
+            "status": str(row.get("PrinterStatus") or "unknown")[:80],
+            "jobs_waiting": jobs,
+            "is_default": bool(row.get("Default", False)),
+        })
+    return result
+
+
+def collect_printer_status(timeout: float = 8.0) -> list[dict]:
+    # Fixed, read-only Windows spooler query. No user-supplied command is executed.
+    command = (
+        "$ErrorActionPreference='Stop'; "
+        "Get-Printer | Select-Object Name,PrinterStatus,JobCount,Default | ConvertTo-Json -Compress"
+    )
+    completed = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+        capture_output=True, text=True, timeout=timeout, check=True,
+    )
+    if not completed.stdout.strip():
+        return []
+    return normalize_printer_status(json.loads(completed.stdout))
+
+
+def build_heartbeat_request(api_url: str, token: str, printer_status: list[dict] | None = None) -> Request:
     endpoint = validate_api_url(api_url) + "/v1/devices/heartbeat"
-    payload = json.dumps({"state": "online"}).encode("utf-8")
+    body = {"state": "online"}
+    if printer_status is not None:
+        body["printer_status"] = printer_status[:20]
+    payload = json.dumps(body).encode("utf-8")
     return Request(
         endpoint,
         data=payload,
@@ -47,6 +93,18 @@ def send_heartbeat(api_url: str, token: str, timeout: float = 10.0) -> None:
     with urlopen(request, timeout=timeout, context=ssl.create_default_context()) as response:
         if response.status != 200:
             raise RuntimeError(f"Heartbeat rejected with HTTP {response.status}.")
+        payload = json.loads(response.read().decode("utf-8"))
+    capabilities = payload.get("capabilities", []) if isinstance(payload, dict) else []
+    if "printer.status.read" not in capabilities:
+        return
+    try:
+        printers = collect_printer_status()
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        return
+    printer_request = build_heartbeat_request(api_url, token, printers)
+    with urlopen(printer_request, timeout=timeout, context=ssl.create_default_context()) as response:
+        if response.status != 200:
+            raise RuntimeError(f"Printer status update rejected with HTTP {response.status}.")
 
 
 def run(interval: int, once: bool = False) -> int:
