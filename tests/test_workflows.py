@@ -137,3 +137,39 @@ def test_device_cannot_request_unapproved_capabilities(monkeypatch):
         "platform": "windows", "capabilities": ["filesystem.delete"],
     })
     assert response.status_code == 400
+
+
+def test_production_rejects_development_identity_headers(monkeypatch):
+    monkeypatch.setenv("VOICEBRIDGE_ENV", "production")
+    monkeypatch.setenv("VOICEBRIDGE_AUTH_MODE", "development")
+    response = client.get("/v1/tasks", headers=headers())
+    assert response.status_code == 503
+
+
+def test_oidc_mode_requires_bearer_token(monkeypatch):
+    monkeypatch.setenv("VOICEBRIDGE_ENV", "production")
+    monkeypatch.setenv("VOICEBRIDGE_AUTH_MODE", "oidc")
+    response = client.get("/v1/tasks", headers=headers())
+    assert response.status_code == 401
+
+
+def test_oidc_claims_require_matching_tenant_and_allowed_role(monkeypatch):
+    from voicebridge import auth
+
+    monkeypatch.setenv("VOICEBRIDGE_TENANT_ID", "school-001")
+    monkeypatch.setattr(auth, "_decode_claims", lambda token: {
+        "sub": "teacher-7", "tenant_id": "school-001", "role": "teacher"
+    })
+    actor = auth.authenticate_oidc("test-token")
+    assert actor.actor_id == "teacher-7"
+    assert actor.role.value == "teacher"
+    assert actor.tenant_id == "school-001"
+
+    monkeypatch.setattr(auth, "_decode_claims", lambda token: {
+        "sub": "teacher-7", "tenant_id": "another-school", "role": "teacher"
+    })
+    try:
+        auth.authenticate_oidc("test-token")
+        assert False, "Cross-tenant token must be rejected."
+    except auth.OIDCAuthError:
+        pass
