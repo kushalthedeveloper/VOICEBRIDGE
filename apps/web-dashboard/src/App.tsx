@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type Role = "principal" | "teacher" | "admin";
 type Preview = {
@@ -16,6 +16,19 @@ type Task = {
   status: "pending" | "in_progress" | "completed" | "blocked";
 };
 
+type VoiceRecognition = {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  continuous: boolean;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+};
+type VoiceRecognitionConstructor = new () => VoiceRecognition;
+
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 
@@ -31,6 +44,10 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [voiceLanguage, setVoiceLanguage] = useState("en-IN");
+  const [listening, setListening] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState("");
+  const voiceRecognizer = useRef<VoiceRecognition | null>(null);
 
   const headers = useMemo(() => ({
     "Content-Type": "application/json",
@@ -155,6 +172,18 @@ export default function App() {
 
       {role !== "teacher" && <section className="panel composer">
         <div className="section-heading"><div><p className="eyebrow">INSTRUCTION COMPOSER</p><h2>What needs to happen?</h2></div><span className="step">01 / DRAFT</span></div>
+        <div className="voice-row">
+          <select aria-label="Voice language" value={voiceLanguage} onChange={e => setVoiceLanguage(e.target.value)}>
+            <option value="en-IN">English (India)</option>
+            <option value="te-IN">Telugu</option>
+            <option value="hi-IN">Hindi</option>
+          </select>
+          <button type="button" className={`voice-button ${listening ? "listening" : ""}`} onClick={toggleVoiceCapture}>
+            {listening ? "Stop microphone" : "Speak instruction"} <b>{listening ? "■" : "●"}</b>
+          </button>
+          <span>One-time capture only. Review the transcript before approval.</span>
+        </div>
+        {voiceStatus && <p className="voice-status" aria-live="polite">{voiceStatus}</p>}
         <textarea value={instruction} onChange={e => setInstruction(e.target.value)} placeholder="Example: Prepare the science timetable and share it with all teachers by Friday." rows={4} />
         <div className="composer-footer"><span>Nothing is sent or executed at this stage.</span><button disabled={busy || instruction.trim().length < 3} onClick={createPreview}>{busy ? "Working…" : "Create review draft"} <b>→</b></button></div>
       </section>}
