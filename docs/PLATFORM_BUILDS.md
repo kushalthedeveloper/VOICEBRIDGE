@@ -31,3 +31,10 @@ The current application is a cross-platform shell around the existing workflow d
 The browser client uses OIDC authorization code + PKCE. Set the dashboard build variables `VITE_API_URL`, `VITE_OIDC_AUTHORITY`, and `VITE_OIDC_CLIENT_ID`; optionally set `VITE_OIDC_SCOPE` and `VITE_OIDC_ROLE_CLAIM`. Register the generated callback URI `<dashboard-origin><base-path>auth/callback` and the app base path as the post-logout URI with the identity provider. Do not create a client secret for the browser app and do not put secrets in Vite variables.
 
 The API must be configured independently with `VOICEBRIDGE_AUTH_MODE=oidc`, `VOICEBRIDGE_ENV=production`, issuer, audience, JWKS URL, tenant ID and claim names. If the dashboard and API are on separate origins, configure the API's `VOICEBRIDGE_CORS_ORIGINS` with exact trusted origins. The public GitHub Pages build is intentionally a demo and must not be used for real school data.
+
+
+## Native device credential storage
+
+Android/iOS pairing uses `capacitor-secure-storage-plugin@0.12.0`, pinned for Capacitor 7. Device bearer credentials are written only after native-platform detection and are stored through Android Keystore-backed storage or iOS Keychain. The plugin's web fallback is deliberately never used. A phone sends a status heartbeat only when the user taps the button; continuous background tracking is not enabled. The pairing code is one-time and short-lived, and the resulting device credential expires after 90 days.
+
+The phone agent currently reports device/battery status only. It does not execute commands, capture screens, read files, or record audio in the background.
