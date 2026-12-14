@@ -2,8 +2,8 @@
 
 VOICEBRIDGE uses one shared React interface with platform-specific packaging:
 
-- **Android:** Capacitor-generated Android project. CI publishes a debug APK for testing.
-- **iOS:** Capacitor-generated Xcode project. CI publishes an unsigned iOS Simulator app.
+- **Android:** Capacitor-generated Android project with native speech recognition and microphone permission requested only when the user starts voice capture. CI publishes a debug APK for testing.
+- **iOS:** Capacitor-generated Xcode project with explicit microphone and speech-recognition privacy descriptions. CI publishes an unsigned iOS Simulator app.
 - **Windows:** Electron NSIS installer (.exe).
 - **Linux:** Electron AppImage and Debian package (.deb).
 - **macOS:** Electron disk image (.dmg).
@@ -14,6 +14,8 @@ VOICEBRIDGE uses one shared React interface with platform-specific packaging:
 Open the repository's Actions tab, select **Build VOICEBRIDGE installers**, open the latest successful run, and download the platform artifact.
 
 The Android debug APK can be sideloaded for development testing. It is not a production-signed release. A production Android release needs a protected signing keystore and GitHub Actions secrets.
+
+Native voice uses the operating system's speech-recognition service; availability and supported locales vary by device. The user must explicitly start capture and can stop it. Audio may be processed by the device's configured speech service, so avoid student-sensitive content.
 
 The iOS artifact is for the iOS Simulator only. It cannot be installed on a physical iPhone. A physical-device IPA requires Apple signing credentials, a provisioning profile, and an Apple Developer account. Those credentials must be added as GitHub Actions secrets by the repository owner; never commit certificates, profiles, or passwords.
 
