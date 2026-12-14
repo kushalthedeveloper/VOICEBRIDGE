@@ -41,6 +41,21 @@ class Store:
                     event_id TEXT PRIMARY KEY,
                     payload TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS device_pairings (
+                    code_hash TEXT PRIMARY KEY,
+                    created_by TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    claimed_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS devices (
+                    device_id TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS device_credentials (
+                    device_id TEXT PRIMARY KEY,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    revoked_at TEXT
+                );
             """)
 
     def save_preview(self, preview: InstructionPreview) -> None:
@@ -104,3 +119,66 @@ class Store:
                 "SELECT payload FROM audit ORDER BY rowid DESC LIMIT ?", (limit,)
             ).fetchall()
         return [AuditEvent.model_validate_json(row["payload"]) for row in rows]
+
+
+    def create_device_pairing(self, code_hash: str, created_by: str, expires_at: str) -> None:
+        with self._lock, self._connect() as db:
+            db.execute(
+                "INSERT INTO device_pairings(code_hash, created_by, expires_at) VALUES (?, ?, ?)",
+                (code_hash, created_by, expires_at),
+            )
+
+    def claim_device_pairing(self, code_hash: str, device, token_hash: str, now: str) -> bool:
+        with self._lock, self._connect() as db:
+            row = db.execute(
+                "SELECT created_by FROM device_pairings WHERE code_hash = ? AND claimed_at IS NULL AND expires_at > ?",
+                (code_hash, now),
+            ).fetchone()
+            if row is None:
+                return False
+            db.execute(
+                "UPDATE device_pairings SET claimed_at = ? WHERE code_hash = ? AND claimed_at IS NULL",
+                (now, code_hash),
+            )
+            db.execute("INSERT INTO devices(device_id, payload) VALUES (?, ?)",
+                       (device.device_id, device.model_dump_json()))
+            db.execute("INSERT INTO device_credentials(device_id, token_hash) VALUES (?, ?)",
+                       (device.device_id, token_hash))
+            return True
+
+    def get_device_for_token(self, token_hash: str):
+        from voicebridge.models import DeviceRecord
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT d.payload, c.revoked_at FROM devices d JOIN device_credentials c ON c.device_id = d.device_id WHERE c.token_hash = ?",
+                (token_hash,),
+            ).fetchone()
+        if row is None or row["revoked_at"] is not None:
+            return None
+        return DeviceRecord.model_validate_json(row["payload"])
+
+    def update_device(self, device) -> None:
+        with self._lock, self._connect() as db:
+            db.execute("UPDATE devices SET payload = ? WHERE device_id = ?",
+                       (device.model_dump_json(), device.device_id))
+
+    def list_devices(self):
+        from voicebridge.models import DeviceRecord
+        with self._connect() as db:
+            rows = db.execute("SELECT payload FROM devices ORDER BY rowid DESC").fetchall()
+        return [DeviceRecord.model_validate_json(row["payload"]) for row in rows]
+
+    def get_device(self, device_id: str):
+        from voicebridge.models import DeviceRecord
+        with self._connect() as db:
+            row = db.execute("SELECT payload FROM devices WHERE device_id = ?", (device_id,)).fetchone()
+        return DeviceRecord.model_validate_json(row["payload"]) if row else None
+
+    def revoke_device(self, device_id: str, revoked_at: str) -> bool:
+        with self._lock, self._connect() as db:
+            row = db.execute("SELECT device_id FROM devices WHERE device_id = ?", (device_id,)).fetchone()
+            if row is None:
+                return False
+            db.execute("UPDATE device_credentials SET revoked_at = ? WHERE device_id = ?",
+                       (revoked_at, device_id))
+            return True
