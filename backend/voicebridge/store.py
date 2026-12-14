@@ -128,24 +128,28 @@ class Store:
                 (code_hash, created_by, expires_at),
             )
 
-    def claim_device_pairing(self, code_hash: str, device, token_hash: str, now: str) -> bool:
+    def claim_device_pairing(self, code_hash: str, device, token_hash: str, now: str) -> str | None:
         with self._lock, self._connect() as db:
-            row = db.execute(
-                "SELECT created_by FROM device_pairings WHERE code_hash = ? AND claimed_at IS NULL AND expires_at > ?",
-                (code_hash, now),
-            ).fetchone()
-            if row is None:
-                return False
-            db.execute(
-                "UPDATE device_pairings SET claimed_at = ? WHERE code_hash = ? AND claimed_at IS NULL",
-                (now, code_hash),
+            cursor = db.execute(
+                "UPDATE device_pairings SET claimed_at = ? "
+                "WHERE code_hash = ? AND claimed_at IS NULL AND expires_at > ?",
+                (now, code_hash, now),
             )
-            db.execute("INSERT INTO devices(device_id, payload) VALUES (?, ?)",
-                       (device.device_id, device.model_dump_json()))
-            db.execute("INSERT INTO device_credentials(device_id, token_hash) VALUES (?, ?)",
-                       (device.device_id, token_hash))
-            return True
-
+            if cursor.rowcount != 1:
+                return None
+            row = db.execute(
+                "SELECT created_by FROM device_pairings WHERE code_hash = ?",
+                (code_hash,),
+            ).fetchone()
+            db.execute(
+                "INSERT INTO devices(device_id, payload) VALUES (?, ?)",
+                (device.device_id, device.model_dump_json()),
+            )
+            db.execute(
+                "INSERT INTO device_credentials(device_id, token_hash) VALUES (?, ?)",
+                (device.device_id, token_hash),
+            )
+            return row["created_by"]
     def get_device_for_token(self, token_hash: str):
         from voicebridge.models import DeviceRecord
         with self._connect() as db:
