@@ -31,6 +31,7 @@ class TaskStatus(str, Enum):
 class Actor(BaseModel):
     actor_id: str = Field(min_length=1, max_length=120)
     role: Role
+    tenant_id: str | None = Field(default=None, max_length=120)
 
 
 class InstructionInput(BaseModel):
