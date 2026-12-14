@@ -44,6 +44,7 @@ class Store:
                 CREATE TABLE IF NOT EXISTS device_pairings (
                     code_hash TEXT PRIMARY KEY,
                     created_by TEXT NOT NULL,
+                    created_by_role TEXT NOT NULL,
                     expires_at TEXT NOT NULL,
                     claimed_at TEXT
                 );
@@ -121,11 +122,11 @@ class Store:
         return [AuditEvent.model_validate_json(row["payload"]) for row in rows]
 
 
-    def create_device_pairing(self, code_hash: str, created_by: str, expires_at: str) -> None:
+    def create_device_pairing(self, code_hash: str, created_by: str, created_by_role: str, expires_at: str) -> None:
         with self._lock, self._connect() as db:
             db.execute(
-                "INSERT INTO device_pairings(code_hash, created_by, expires_at) VALUES (?, ?, ?)",
-                (code_hash, created_by, expires_at),
+                "INSERT INTO device_pairings(code_hash, created_by, created_by_role, expires_at) VALUES (?, ?, ?, ?)",
+                (code_hash, created_by, created_by_role, expires_at),
             )
 
     def claim_device_pairing(self, code_hash: str, device, token_hash: str, now: str) -> str | None:
@@ -138,7 +139,7 @@ class Store:
             if cursor.rowcount != 1:
                 return None
             row = db.execute(
-                "SELECT created_by FROM device_pairings WHERE code_hash = ?",
+                "SELECT created_by, created_by_role FROM device_pairings WHERE code_hash = ?",
                 (code_hash,),
             ).fetchone()
             db.execute(
@@ -149,7 +150,7 @@ class Store:
                 "INSERT INTO device_credentials(device_id, token_hash) VALUES (?, ?)",
                 (device.device_id, token_hash),
             )
-            return row["created_by"]
+            return row["created_by"], row["created_by_role"]
     def get_device_for_token(self, token_hash: str):
         from voicebridge.models import DeviceRecord
         with self._connect() as db:
