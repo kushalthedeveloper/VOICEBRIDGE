@@ -147,3 +147,22 @@ jobs:
           path: apps/web-dashboard/build/Build/Products/Debug-iphonesimulator/VOICEBRIDGE-iOS-Simulator.zip
           if-no-files-found: error
           retention-days: 14
+
+  windows-agent:
+    name: Windows read-only device agent
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packager
+        run: python -m pip install pyinstaller
+      - name: Build standalone agent
+        run: pyinstaller --onefile --name VOICEBRIDGE-Agent agents/windows/voicebridge_agent.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-device-agent
+          path: dist/VOICEBRIDGE-Agent.exe
+          if-no-files-found: error
+          retention-days: 14
