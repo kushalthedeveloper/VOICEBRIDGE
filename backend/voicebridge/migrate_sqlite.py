@@ -12,7 +12,8 @@ from sqlalchemy.engine import Engine
 
 from voicebridge.store import Store
 
-DATA_TABLES = ("previews", "tasks", "audit", "device_pairings", "devices", "device_credentials", "notifications")
+DATA_TABLES = ("previews", "tasks", "audit", "device_pairings", "devices", "device_credentials", "notifications", "notification_preferences")
+REQUIRED_TABLES = DATA_TABLES[:-2]
 
 
 def _sqlite_engine(path: str) -> Engine:
@@ -72,9 +73,9 @@ def migrate_sqlite(
         source_tables = set(source_inspector.get_table_names())
         destination_tables = set(destination_inspector.get_table_names())
 
-        # Older VOICEBRIDGE databases predate optional notification storage.
-        # Treat an absent source notifications table as empty; never omit a present table.
-        missing = set(DATA_TABLES[:-1]) - source_tables
+        # Older databases predate optional notification tables. Treat absent optional
+        # tables as empty while preserving all rows whenever those tables exist.
+        missing = set(REQUIRED_TABLES) - source_tables
         if missing:
             raise RuntimeError(f"Source database is missing required tables: {sorted(missing)}")
         missing_destination = set(DATA_TABLES) - destination_tables
