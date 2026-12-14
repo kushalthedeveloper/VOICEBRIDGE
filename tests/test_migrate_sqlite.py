@@ -145,3 +145,19 @@ def test_sqlite_migration_refuses_to_drop_source_columns(tmp_path):
             assert db.execute(text("SELECT COUNT(*) FROM previews")).scalar_one() == 0
     finally:
         engine.dispose()
+
+
+def test_sqlite_migration_refuses_same_source_and_destination(tmp_path):
+    source = tmp_path / "source.sqlite3"
+    _seed(source)
+
+    with pytest.raises(ValueError, match="different database files"):
+        migrate_sqlite(str(source), _url(source), apply=True)
+
+
+def test_sqlite_migration_refuses_ephemeral_memory_destination(tmp_path):
+    source = tmp_path / "source.sqlite3"
+    _seed(source)
+
+    with pytest.raises(ValueError, match="file-backed"):
+        migrate_sqlite(str(source), "sqlite+pysqlite:///:memory:", apply=True)
