@@ -15,6 +15,20 @@ def test_health_endpoint():
     assert response.json()["status"] == "ok"
 
 
+def test_readiness_endpoint_checks_database():
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json()["database"] == "ok"
+
+
+def test_readiness_endpoint_returns_503_when_database_is_unavailable(monkeypatch):
+    from voicebridge import main
+
+    monkeypatch.setattr(main.store, "check_health", lambda: False)
+    response = client.get("/ready")
+    assert response.status_code == 503
+
+
 def test_teacher_cannot_issue_school_wide_instruction():
     response = client.post(
         "/v1/instructions/preview",
