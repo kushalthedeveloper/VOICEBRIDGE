@@ -1,0 +1,24 @@
+# Cross-platform builds
+
+VOICEBRIDGE uses one shared React interface with platform-specific packaging:
+
+- **Android:** Capacitor-generated Android project. CI publishes a debug APK for testing.
+- **iOS:** Capacitor-generated Xcode project. CI publishes an unsigned iOS Simulator app.
+- **Windows:** Electron NSIS installer (.exe).
+- **Linux:** Electron AppImage and Debian package (.deb).
+- **macOS:** Electron disk image (.dmg).
+- **Web:** GitHub Pages progressive web demo.
+
+## Get the build files
+
+Open the repository's Actions tab, select **Build VOICEBRIDGE installers**, open the latest successful run, and download the platform artifact.
+
+The Android debug APK can be sideloaded for development testing. It is not a production-signed release. A production Android release needs a protected signing keystore and GitHub Actions secrets.
+
+The iOS artifact is for the iOS Simulator only. It cannot be installed on a physical iPhone. A physical-device IPA requires Apple signing credentials, a provisioning profile, and an Apple Developer account. Those credentials must be added as GitHub Actions secrets by the repository owner; never commit certificates, profiles, or passwords.
+
+Desktop installers are currently unsigned development builds. Operating systems may show an unknown-developer warning until platform code-signing certificates are configured.
+
+## Security boundary
+
+The current application is a cross-platform shell around the existing workflow demo. It does not yet remotely control computers, phones, printers, or IoT devices. Device integrations must be paired explicitly, advertise a limited capability set, and require per-action authorization. Do not use the demo identity headers with real school data.
