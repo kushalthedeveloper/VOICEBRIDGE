@@ -7,7 +7,8 @@ VOICEBRIDGE is an early prototype. Do not connect production devices or store re
 - The `X-Actor-Id` and `X-Actor-Role` headers are a local-development identity shim, not authentication. Anyone who can reach the service can spoof them.
 - SQLite is suitable for local development only; it is not configured for multi-tenant production use.
 - The instruction interpreter is heuristic and must not be trusted to infer missing assignees, dates, recipients, or permissions.
-- There is no device execution endpoint in this version.
+- Device pairing is an opt-in local-only development prototype. It relies on the spoofable development identity headers for pairing authorization and must never be enabled on a public or production service.
+- The device gateway currently accepts only read-only status capability declarations. It does not execute device commands.
 
 ## Required before production
 
