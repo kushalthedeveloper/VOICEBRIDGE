@@ -249,4 +249,4 @@ def test_device_without_printer_capability_cannot_submit_printer_telemetry(monke
             {"printer_name": "Office Printer", "status": "Normal", "jobs_waiting": 0}
         ]},
     )
-    assert response.status_code == 401
+    assert response.status_code == 403
