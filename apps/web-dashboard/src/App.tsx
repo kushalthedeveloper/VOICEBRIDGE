@@ -18,6 +18,18 @@ type Task = {
   status: "pending" | "in_progress" | "completed" | "blocked";
 };
 
+type Device = {
+  device_id: string;
+  name: string;
+  platform: string;
+  capabilities: string[];
+  state: "online" | "idle" | "offline";
+  paired_by: string;
+  paired_at: string;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+};
+
 type VoiceRecognition = {
   lang: string;
   interimResults: boolean;
@@ -49,6 +61,10 @@ export default function App() {
   const [voiceLanguage, setVoiceLanguage] = useState("en-IN");
   const [listening, setListening] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState("");
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [pairingCode, setPairingCode] = useState("");
+  const [deviceBusy, setDeviceBusy] = useState(false);
+  const [deviceNotice, setDeviceNotice] = useState("");
   const voiceRecognizer = useRef<VoiceRecognition | null>(null);
 
   const headers = useMemo(() => ({
@@ -130,6 +146,57 @@ export default function App() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Approval failed.");
     } finally { setBusy(false); }
+  }
+
+  async function refreshDevices() {
+    if (DEMO_MODE) {
+      setDeviceNotice("Device registry is not connected in the public demo.");
+      return;
+    }
+    setDeviceBusy(true);
+    setError("");
+    try {
+      const result = await request<{ devices: Device[] }>("/v1/devices");
+      setDevices(result.devices);
+      setDeviceNotice("Device registry refreshed.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load paired devices.");
+    } finally {
+      setDeviceBusy(false);
+    }
+  }
+
+  async function issueDevicePairingCode() {
+    if (DEMO_MODE) return;
+    setDeviceBusy(true);
+    setError("");
+    setPairingCode("");
+    try {
+      const result = await request<{ pairing_code: string; expires_at: string }>(
+        "/v1/devices/pairing-codes", { method: "POST" }
+      );
+      setPairingCode(result.pairing_code);
+      setDeviceNotice("One-time pairing code created. It expires in five minutes.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not create a pairing code.");
+    } finally {
+      setDeviceBusy(false);
+    }
+  }
+
+  async function revokeDevice(deviceId: string) {
+    if (DEMO_MODE || role !== "admin") return;
+    setDeviceBusy(true);
+    setError("");
+    try {
+      await request(`/v1/devices/${deviceId}`, { method: "DELETE" });
+      await refreshDevices();
+      setDeviceNotice("Device credential revoked.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not revoke device.");
+    } finally {
+      setDeviceBusy(false);
+    }
   }
 
   async function completeTask(taskId: string) {
@@ -309,6 +376,26 @@ export default function App() {
         <div className="section-heading"><div><p className="eyebrow">LIVE WORK QUEUE</p><h2>{role === "teacher" ? "Your assigned work" : "School tasks"}</h2></div><button className="refresh" onClick={refreshTasks}>↻ Refresh</button></div>
         {tasks.length === 0 ? <div className="empty"><span>✓</span><strong>No tasks yet</strong><p>Approved instructions will appear here.</p></div> : <div className="task-list">{tasks.map(task => <article className="task" key={task.task_id}><div className="task-icon">✓</div><div className="task-copy"><strong>{task.title}</strong><p>{task.description}</p><small>{task.assignee ? `Assigned: ${task.assignee}` : "Unassigned"}{task.due_date_text ? ` · Due: ${task.due_date_text}` : ""}</small></div><span className={`status ${task.status}`}>{task.status.replace("_", " ")}</span>{task.status !== "completed" && <button className="complete" disabled={busy} onClick={() => completeTask(task.task_id)}>Complete</button>}</article>)}</div>}
       </section>
+
+      {role !== "teacher" && <section className="panel device-panel">
+        <div className="section-heading">
+          <div><p className="eyebrow">DEVICE GATEWAY</p><h2>Paired devices</h2></div>
+          <div className="device-actions">
+            <button className="secondary" disabled={DEMO_MODE || deviceBusy} onClick={refreshDevices}>Refresh</button>
+            <button disabled={DEMO_MODE || deviceBusy} onClick={issueDevicePairingCode}>Generate pairing code</button>
+          </div>
+        </div>
+        {DEMO_MODE ? <p className="device-help">The public demo does not connect to real devices. Pairing is available only through a locally configured API or an OIDC-protected HTTPS deployment.</p> : <>
+          {pairingCode && <div className="pairing-code"><small>ONE-TIME PAIRING CODE · EXPIRES IN 5 MINUTES</small><strong>{pairingCode}</strong><p>Claim this code from the device you are pairing. It can be used once.</p></div>}
+          {deviceNotice && <p className="device-help">{deviceNotice}</p>}
+          {devices.length === 0 ? <div className="empty"><span>⌁</span><strong>No paired devices loaded</strong><p>Generate a pairing code, then refresh after a device claims it.</p></div> : <div className="device-list">{devices.map(device => <article className="device" key={device.device_id}>
+            <div className="device-symbol">▣</div>
+            <div className="device-copy"><strong>{device.name}</strong><p>{device.platform} · {device.capabilities.join(", ") || "No capabilities"}</p><small>{device.last_seen_at ? `Last seen: ${new Date(device.last_seen_at).toLocaleString()}` : "Waiting for first heartbeat"}</small></div>
+            <span className={`status ${device.revoked_at ? "blocked" : device.state}`}>{device.revoked_at ? "revoked" : device.state}</span>
+            {role === "admin" && !device.revoked_at && <button className="secondary" disabled={deviceBusy} onClick={() => revokeDevice(device.device_id)}>Revoke</button>}
+          </article>)}</div>}
+        </>}
+      </section>}
 
       {error && <div className="toast error">{error}</div>}
       {notice && <div className="toast success">{notice}</div>}
