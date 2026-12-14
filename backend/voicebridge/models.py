@@ -92,6 +92,12 @@ class DeviceState(str, Enum):
     offline = "offline"
 
 
+class DeviceConnectionStatus(str, Enum):
+    fresh = "fresh"
+    stale = "stale"
+    never_seen = "never_seen"
+
+
 class BatteryStatus(BaseModel):
     level_percent: int = Field(ge=0, le=100)
     is_charging: bool
@@ -113,6 +119,7 @@ class DeviceRecord(BaseModel):
     paired_by: str
     paired_at: datetime = Field(default_factory=utc_now)
     last_seen_at: datetime | None = None
+    connection_status: DeviceConnectionStatus = DeviceConnectionStatus.never_seen
     printer_status: list[PrinterStatus] = Field(default_factory=list, max_length=20)
     battery_status: BatteryStatus | None = None
     revoked_at: datetime | None = None
