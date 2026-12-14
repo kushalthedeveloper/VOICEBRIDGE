@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import os
-import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 from typing import Any
 
 from sqlalchemy import create_engine, inspect, text
-from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
 from voicebridge.models import AuditEvent, InstructionPreview, TaskRecord
@@ -282,9 +282,7 @@ class Store:
             ).mappings().first()
         if row is None or row["revoked_at"] is not None:
             return None
-        if row["expires_at"] <= __import__("datetime").datetime.now(
-            __import__("datetime").timezone.utc
-        ).isoformat():
+        if row["expires_at"] <= datetime.now(timezone.utc).isoformat():
             return None
         return DeviceRecord.model_validate_json(row["payload"])
 
