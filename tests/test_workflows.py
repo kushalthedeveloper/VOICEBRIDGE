@@ -106,7 +106,7 @@ def test_device_pairing_claim_heartbeat_and_revocation(monkeypatch):
     code = issued.json()["pairing_code"]
     claimed = client.post("/v1/devices/claim", json={
         "pairing_code": code, "name": "Lab Windows PC", "platform": "windows",
-        "capabilities": ["device.status.read", "battery.status.read"],
+        "capabilities": ["device.status.read", "battery.status.read", "printer.status.read"],
     })
     assert claimed.status_code == 200
     payload = claimed.json()
@@ -121,6 +121,15 @@ def test_device_pairing_claim_heartbeat_and_revocation(monkeypatch):
         headers={"Authorization": f"Bearer {token}"}, json={"state": "online"})
     assert heartbeat.status_code == 200
     assert heartbeat.json()["state"] == "online"
+    printer_update = client.post(
+        "/v1/devices/heartbeat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"state": "online", "printer_status": [
+            {"printer_name": "Office Printer", "status": "Normal", "jobs_waiting": 2, "is_default": True}
+        ]},
+    )
+    assert printer_update.status_code == 200
+    assert printer_update.json()["printer_status"][0]["jobs_waiting"] == 2
     revoked = client.delete(f"/v1/devices/{device_id}", headers=headers("admin-1", "admin"))
     assert revoked.status_code == 200
     after_revoke = client.post("/v1/devices/heartbeat",
@@ -219,3 +228,25 @@ def test_production_device_claim_requires_https_and_oidc(monkeypatch):
     secure_client = TestClient(app, base_url="https://testserver")
     secure = secure_client.post("/v1/devices/claim", json=body)
     assert secure.status_code == 400  # HTTPS gate passed; the fake pairing code is invalid.
+
+
+
+def test_device_without_printer_capability_cannot_submit_printer_telemetry(monkeypatch):
+    monkeypatch.setenv("VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION", "true")
+    monkeypatch.setenv("VOICEBRIDGE_ENV", "development")
+    issued = client.post("/v1/devices/pairing-codes", headers=headers())
+    claimed = client.post("/v1/devices/claim", json={
+        "pairing_code": issued.json()["pairing_code"],
+        "name": "Status-only PC",
+        "platform": "windows",
+        "capabilities": ["device.status.read"],
+    })
+    token = claimed.json()["device_token"]
+    response = client.post(
+        "/v1/devices/heartbeat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"state": "online", "printer_status": [
+            {"printer_name": "Office Printer", "status": "Normal", "jobs_waiting": 0}
+        ]},
+    )
+    assert response.status_code == 401
