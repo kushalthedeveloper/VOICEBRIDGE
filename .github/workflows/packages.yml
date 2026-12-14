@@ -5,6 +5,9 @@ on:
     branches: ["main"]
     paths:
       - "apps/web-dashboard/**"
+      - "agents/**"
+      - "backend/**"
+      - "pyproject.toml"
       - ".github/workflows/packages.yml"
   workflow_dispatch:
 
