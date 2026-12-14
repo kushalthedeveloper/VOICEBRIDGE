@@ -71,6 +71,14 @@ After revocation, the same device credential must fail heartbeat authentication.
 
 - Pairing and heartbeat endpoints are local-only and disabled by default.
 - Development actor headers are not authentication.
-- Only status capabilities are accepted.
-- There is no Windows service/agent, remote transport, command execution, file access, or printer execution yet.
+- Only explicitly paired status capabilities are accepted. Add `printer.status.read` to a Windows device claim to enable printer telemetry.
+- The Windows agent can query locally installed printer queues using a fixed read-only Windows spooler query. It reports queue name, status, queued-job count, and default-printer flag; it does not print, cancel, or modify jobs.
+- No arbitrary remote commands, file access, screen capture, or printer execution are supported.
 - Do not use real school accounts, student data, or production devices.
+
+
+## Optional read-only Windows printer status
+
+When claiming a Windows PC, include the explicit capability `printer.status.read` alongside `device.status.read`. On its next heartbeat the Windows agent checks the enrolled capability list and, only when authorized, runs a fixed read-only `Get-Printer` query on that PC. It reports at most 20 local queues with their name, status, queued-job count and default flag. No print jobs are submitted, cancelled, or modified. The dashboard displays the most recently reported queue status.
+
+Printer queue names and status are school asset metadata. Enable this capability only on school-managed devices where administrators have approved that inventory collection.
