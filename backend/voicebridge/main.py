@@ -10,6 +10,7 @@ from voicebridge.models import (Actor, ClarificationResolution, DeviceClaimInput
 from voicebridge.store import Store
 from voicebridge.workflows import WorkflowError, WorkflowService
 from voicebridge.device_gateway import DeviceGateway, DeviceGatewayError
+from voicebridge.auth import OIDCAuthError, authenticate_oidc
 
 app = FastAPI(
     title="VOICEBRIDGE API",
@@ -22,12 +23,30 @@ devices = DeviceGateway(store)
 
 
 def current_actor(
-    actor_id: Annotated[str, Header(alias="X-Actor-Id")],
-    actor_role: Annotated[Role, Header(alias="X-Actor-Role")],
+    authorization: Annotated[str | None, Header()] = None,
+    actor_id: Annotated[str | None, Header(alias="X-Actor-Id")] = None,
+    actor_role: Annotated[Role | None, Header(alias="X-Actor-Role")] = None,
 ) -> Actor:
-    if not actor_id.strip():
-        raise HTTPException(status_code=401, detail="Actor identity is required.")
-    return Actor(actor_id=actor_id, role=actor_role)
+    auth_mode = os.getenv("VOICEBRIDGE_AUTH_MODE", "development").lower()
+    environment = os.getenv("VOICEBRIDGE_ENV", "development").lower()
+
+    if auth_mode == "oidc":
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(status_code=401, detail="A valid bearer token is required.")
+        try:
+            return authenticate_oidc(authorization[7:].strip())
+        except OIDCAuthError as exc:
+            raise HTTPException(status_code=401, detail="Bearer token validation failed.") from exc
+
+    if auth_mode != "development" or environment == "production":
+        raise HTTPException(status_code=503, detail="A production OIDC authentication configuration is required.")
+    if not actor_id or not actor_id.strip() or actor_role is None:
+        raise HTTPException(status_code=401, detail="Development actor headers are required.")
+    return Actor(
+        actor_id=actor_id.strip(),
+        role=actor_role,
+        tenant_id=os.getenv("VOICEBRIDGE_TENANT_ID", "local-development"),
+    )
 
 
 @app.get("/health")
