@@ -83,3 +83,37 @@ class AuditEvent(BaseModel):
     resource_id: str
     details: dict = Field(default_factory=dict)
     created_at: datetime = Field(default_factory=utc_now)
+
+
+class DeviceState(str, Enum):
+    online = "online"
+    idle = "idle"
+    offline = "offline"
+
+
+class DeviceRecord(BaseModel):
+    device_id: str = Field(default_factory=new_id)
+    name: str = Field(min_length=1, max_length=100)
+    platform: str = Field(min_length=1, max_length=40)
+    capabilities: list[str] = Field(default_factory=list, max_length=10)
+    state: DeviceState = DeviceState.idle
+    paired_by: str
+    paired_at: datetime = Field(default_factory=utc_now)
+    last_seen_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class DeviceClaimInput(BaseModel):
+    pairing_code: str = Field(min_length=20, max_length=200)
+    name: str = Field(min_length=1, max_length=100)
+    platform: str = Field(min_length=1, max_length=40)
+    capabilities: list[str] = Field(default_factory=list, max_length=10)
+
+
+class DeviceHeartbeatInput(BaseModel):
+    state: DeviceState = DeviceState.online
+
+
+class PairingCodeResponse(BaseModel):
+    pairing_code: str
+    expires_at: datetime
