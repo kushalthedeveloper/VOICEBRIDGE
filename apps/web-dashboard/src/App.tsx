@@ -21,6 +21,17 @@ type Task = {
   status: "pending" | "in_progress" | "completed" | "blocked";
 };
 
+type Notification = {
+  notification_id: string;
+  category: string;
+  title: string;
+  message: string;
+  resource_id: string;
+  delivery_status: "in_app_available" | string;
+  created_at: string;
+  read_at: string | null;
+};
+
 type Device = {
   device_id: string;
   name: string;
@@ -61,6 +72,8 @@ export default function App() {
   const [assignee, setAssignee] = useState("");
   const [deadline, setDeadline] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [notificationBusy, setNotificationBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -114,9 +127,37 @@ export default function App() {
     }
   }
 
+  async function refreshNotifications() {
+    if (DEMO_MODE || !oidcUser) { setNotifications([]); return; }
+    try {
+      const result = await request<{ notifications: Notification[] }>("/v1/notifications");
+      setNotifications(result.notifications);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load notifications.");
+    }
+  }
+
+  async function markNotificationRead(notificationId: string) {
+    setNotificationBusy(true);
+    setError("");
+    try {
+      const result = await request<{ notification: Notification }>(
+        `/v1/notifications/${notificationId}/read`, { method: "POST" }
+      );
+      setNotifications(current => current.map(item =>
+        item.notification_id === notificationId ? result.notification : item
+      ));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not mark notification as read.");
+    } finally {
+      setNotificationBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (!DEMO_MODE && !oidcUser) return;
     void refreshTasks();
+    void refreshNotifications();
   }, [role, actorId, oidcUser?.access_token]);
 
   useEffect(() => {
@@ -490,6 +531,19 @@ export default function App() {
         <div className="section-heading"><div><p className="eyebrow">LIVE WORK QUEUE</p><h2>{role === "teacher" ? "Your assigned work" : "School tasks"}</h2></div><button className="refresh" onClick={refreshTasks}>↻ Refresh</button></div>
         {tasks.length === 0 ? <div className="empty"><span>✓</span><strong>No tasks yet</strong><p>Approved instructions will appear here.</p></div> : <div className="task-list">{tasks.map(task => <article className="task" key={task.task_id}><div className="task-icon">✓</div><div className="task-copy"><strong>{task.title}</strong><p>{task.description}</p><small>{task.assignee ? `Assigned: ${task.assignee}` : "Unassigned"}{task.due_date_text ? ` · Due: ${task.due_date_text}` : ""}</small></div><span className={`status ${task.status}`}>{task.status.replace("_", " ")}</span>{task.status !== "completed" && <button className="complete" disabled={busy} onClick={() => completeTask(task.task_id)}>Complete</button>}</article>)}</div>}
       </section>
+
+      {!DEMO_MODE && <section className="panel notification-panel">
+        <div className="section-heading">
+          <div><p className="eyebrow">PERSONAL INBOX</p><h2>Notifications</h2></div>
+          <button className="refresh" disabled={notificationBusy} onClick={refreshNotifications}>↻ Refresh</button>
+        </div>
+        {notifications.length === 0 ? <div className="empty"><span>✉</span><strong>No notifications</strong><p>Assigned work will appear here after an instruction is approved.</p></div> :
+          <div className="notification-list">{notifications.map(item => <article className={`notification ${item.read_at ? "read" : "unread"}`} key={item.notification_id}>
+            <div className="notification-copy"><strong>{item.title}</strong><p>{item.message}</p><small>{new Date(item.created_at).toLocaleString()} · {item.delivery_status === "in_app_available" ? "Available in this inbox" : item.delivery_status}</small></div>
+            {item.read_at ? <span className="read-label">Read</span> : <button className="secondary" disabled={notificationBusy} onClick={() => void markNotificationRead(item.notification_id)}>Mark read</button>}
+          </article>)}</div>}
+        <p className="device-help">These are in-app notifications only. No email, SMS, WhatsApp, or push message is sent.</p>
+      </section>}
 
       {role !== "teacher" && <section className="panel device-panel">
         <div className="section-heading">
