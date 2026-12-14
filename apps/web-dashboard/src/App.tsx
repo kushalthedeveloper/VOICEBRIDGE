@@ -72,17 +72,14 @@ export default function App() {
   const voiceRecognizer = useRef<VoiceRecognition | null>(null);
 
   const headers = useMemo<Record<string, string>>(() => {
+    const result: Record<string, string> = { "Content-Type": "application/json" };
     if (DEMO_MODE) {
-      return {
-        "Content-Type": "application/json",
-        "X-Actor-Id": actorId,
-        "X-Actor-Role": role
-      };
+      result["X-Actor-Id"] = actorId;
+      result["X-Actor-Role"] = role;
+    } else if (oidcUser?.access_token) {
+      result.Authorization = `Bearer ${oidcUser.access_token}`;
     }
-    return {
-      "Content-Type": "application/json",
-      ...(oidcUser?.access_token ? { Authorization: `Bearer ${oidcUser.access_token}` } : {})
-    };
+    return result;
   }, [actorId, role, oidcUser]);
 
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
