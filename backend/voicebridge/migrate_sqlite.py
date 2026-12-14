@@ -112,11 +112,14 @@ def migrate_sqlite(
                 statement = text(
                     f'INSERT INTO "{table}" ({quoted_columns}) VALUES ({bind_names})'
                 )
-                rows = source_db.execute(
+                result = source_db.execute(
                     text(f'SELECT {quoted_columns} FROM "{table}"')
-                ).mappings().all()
-                if rows:
-                    target_db.execute(statement, [dict(row) for row in rows])
+                ).mappings()
+                while True:
+                    batch = result.fetchmany(500)
+                    if not batch:
+                        break
+                    target_db.execute(statement, [dict(row) for row in batch])
 
             # Verify all table counts before committing the destination transaction.
             for table in DATA_TABLES:
