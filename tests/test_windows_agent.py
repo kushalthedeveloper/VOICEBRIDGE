@@ -1,4 +1,6 @@
-import json\n\nfrom agents.windows.voicebridge_agent import build_heartbeat_request, validate_api_url
+import json
+
+from agents.windows.voicebridge_agent import build_heartbeat_request, validate_api_url
 
 
 def test_agent_rejects_public_http_urls():
