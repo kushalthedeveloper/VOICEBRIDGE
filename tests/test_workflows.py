@@ -105,6 +105,49 @@ def test_resolve_then_approve_creates_assigned_task():
     assert task["assignee"] == "teacher-1"
     assert task["due_date_text"] == "2026-12-18"
 
+    inbox = client.get("/v1/notifications", headers=headers("teacher-1", "teacher"))
+    assert inbox.status_code == 200
+    notifications = inbox.json()["notifications"]
+    assert len(notifications) == 1
+    notification = notifications[0]
+    assert notification["category"] == "task.assigned"
+    assert notification["resource_id"] == task["task_id"]
+    assert notification["delivery_status"] == "in_app_available"
+    assert notification["read_at"] is None
+
+    other_teacher = client.get("/v1/notifications", headers=headers("teacher-2", "teacher"))
+    assert other_teacher.status_code == 200
+    assert other_teacher.json()["notifications"] == []
+
+    read = client.post(
+        f"/v1/notifications/{notification['notification_id']}/read",
+        headers=headers("teacher-1", "teacher"),
+    )
+    assert read.status_code == 200
+    assert read.json()["notification"]["read_at"] is not None
+    assert client.post(
+        f"/v1/notifications/{notification['notification_id']}/read",
+        headers=headers("teacher-2", "teacher"),
+    ).status_code == 404
+
+
+def test_teacher_cannot_read_another_users_notification(monkeypatch):
+    from voicebridge.main import store
+    from voicebridge.models import NotificationRecord, Role
+
+    store.add_notification(NotificationRecord(
+        tenant_id="local-development",
+        recipient_id="teacher-private",
+        recipient_role=Role.teacher,
+        category="task.assigned",
+        title="Private task",
+        message="Private notification",
+        resource_id="task-private",
+    ))
+    response = client.get("/v1/notifications", headers=headers("teacher-other", "teacher"))
+    assert response.status_code == 200
+    assert response.json()["notifications"] == []
+
 
 def test_device_pairing_is_disabled_by_default(monkeypatch):
     monkeypatch.delenv("VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION", raising=False)
