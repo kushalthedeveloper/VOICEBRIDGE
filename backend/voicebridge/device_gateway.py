@@ -53,8 +53,6 @@ class DeviceGateway:
         if pairing_owner is None:
             raise DeviceGatewayError("Pairing code is invalid, expired, or already used.")
         created_by, created_by_role = pairing_owner
-        device.paired_by = created_by
-        self.store.update_device(device)
         self.store.add_audit(AuditEvent(
             actor_id=created_by, actor_role=created_by_role,
             action="device.paired", resource_id=device.device_id,
@@ -80,8 +78,8 @@ class DeviceGateway:
         now = utc_now()
         device.revoked_at = now
         device.state = DeviceState.offline
-        self.store.update_device(device)
         self.store.revoke_device(device_id, now.isoformat())
+        self.store.update_device(device)
         self.store.add_audit(AuditEvent(
             actor_id=actor.actor_id, actor_role=actor.role,
             action="device.revoked", resource_id=device_id,
