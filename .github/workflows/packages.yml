@@ -122,6 +122,11 @@ jobs:
       - name: Generate iOS project
         working-directory: apps/web-dashboard
         run: npx cap add ios
+      - name: Add iOS speech privacy descriptions
+        working-directory: apps/web-dashboard
+        run: |
+          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string VOICEBRIDGE uses speech recognition to turn your spoken instructions into editable text." ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string VOICEBRIDGE uses the microphone only when you start a voice instruction." ios/App/App/Info.plist
       - name: Sync iOS project
         working-directory: apps/web-dashboard
         run: npx cap sync ios
