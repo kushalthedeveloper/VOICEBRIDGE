@@ -137,7 +137,7 @@ class Store:
                 (code_hash, created_by, created_by_role, expires_at),
             )
 
-    def claim_device_pairing(self, code_hash: str, device, token_hash: str, now: str) -> str | None:
+    def claim_device_pairing(self, code_hash: str, device, token_hash: str, now: str) -> tuple[str, str] | None:
         with self._lock, self._connect() as db:
             cursor = db.execute(
                 "UPDATE device_pairings SET claimed_at = ? "
@@ -159,6 +159,7 @@ class Store:
                 (device.device_id, token_hash),
             )
             return row["created_by"], row["created_by_role"]
+
     def get_device_for_token(self, token_hash: str):
         from voicebridge.models import DeviceRecord
         with self._connect() as db:
