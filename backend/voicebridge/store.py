@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 
@@ -176,7 +177,7 @@ class Store:
                 "SELECT d.payload, c.revoked_at, c.expires_at FROM devices d JOIN device_credentials c ON c.device_id = d.device_id WHERE c.token_hash = ?",
                 (token_hash,),
             ).fetchone()
-        if row is None or row["revoked_at"] is not None or row["expires_at"] <= __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat():
+        if row is None or row["revoked_at"] is not None or row["expires_at"] <= datetime.now(timezone.utc).isoformat():
             return None
         return DeviceRecord.model_validate_json(row["payload"])
 
