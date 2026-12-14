@@ -122,9 +122,9 @@ class WorkflowService:
             )
             for proposed in preview.tasks
         ]
-        self.store.add_tasks(tasks)
-        if not actor.tenant_id:
+        if any(task.assignee for task in tasks) and not actor.tenant_id:
             raise WorkflowError("A tenant identity is required to create assigned-task notifications.")
+        self.store.add_tasks(tasks)
         for task in tasks:
             if task.assignee:
                 self.store.add_notification(NotificationRecord(
