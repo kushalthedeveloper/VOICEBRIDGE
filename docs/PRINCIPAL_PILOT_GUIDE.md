@@ -101,3 +101,12 @@ The Windows agent's printer query is fixed and read-only. It reports queue names
 ## 8. What the school must provide to finish deployment
 
 The next deployment gate is the school's IT configuration, not another generic code feature. The authorized school administrator/IT team must provide the OIDC issuer, API audience, JWKS URL, tenant ID, exact dashboard origin, and a chosen HTTPS API hosting environment through the approved secure configuration process. Do not send secrets or private keys in chat or commit them to the repository.
+
+
+## In-app notification inbox
+
+When a principal or admin approves a task with an explicit teacher assignee, VOICEBRIDGE creates an in-app notification for that teacher. The notification is scoped to the authenticated tenant, recipient ID, and recipient role. Teachers can list only their own notifications and mark only those notifications as read. Notification reads are audited.
+
+The current delivery status is `in_app_available`: it means the record is available in the VOICEBRIDGE inbox. It does not mean an email, SMS, WhatsApp, mobile push, or external message was delivered. No external notification provider is configured or contacted. Notifications contain the task title and optional due date, not the full instruction text.
+
+The notification table is added through the versioned schema initializer. SQLite-to-PostgreSQL migration includes notification records and treats a missing notification table in an older source database as an empty table.
