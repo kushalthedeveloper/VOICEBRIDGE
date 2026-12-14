@@ -132,9 +132,13 @@ def test_device_pairing_claim_heartbeat_and_revocation(monkeypatch):
     })
     assert replay.status_code == 400
     heartbeat = client.post("/v1/devices/heartbeat",
-        headers={"Authorization": f"Bearer {token}"}, json={"state": "online"})
+        headers={"Authorization": f"Bearer {token}"}, json={
+            "state": "online", "battery_status": {"level_percent": 76, "is_charging": True}
+        })
     assert heartbeat.status_code == 200
     assert heartbeat.json()["state"] == "online"
+    assert heartbeat.json()["battery_status"]["level_percent"] == 76
+    assert heartbeat.json()["battery_status"]["is_charging"] is True
     printer_update = client.post(
         "/v1/devices/heartbeat",
         headers={"Authorization": f"Bearer {token}"},
@@ -262,5 +266,24 @@ def test_device_without_printer_capability_cannot_submit_printer_telemetry(monke
         json={"state": "online", "printer_status": [
             {"printer_name": "Office Printer", "status": "Normal", "jobs_waiting": 0}
         ]},
+    )
+    assert response.status_code == 403
+
+
+def test_device_without_battery_capability_cannot_submit_battery_telemetry(monkeypatch):
+    monkeypatch.setenv("VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION", "true")
+    monkeypatch.setenv("VOICEBRIDGE_ENV", "development")
+    issued = client.post("/v1/devices/pairing-codes", headers=headers())
+    claimed = client.post("/v1/devices/claim", json={
+        "pairing_code": issued.json()["pairing_code"],
+        "name": "Status-only phone",
+        "platform": "android",
+        "capabilities": ["device.status.read"],
+    })
+    token = claimed.json()["device_token"]
+    response = client.post(
+        "/v1/devices/heartbeat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"state": "online", "battery_status": {"level_percent": 50, "is_charging": False}},
     )
     assert response.status_code == 403
