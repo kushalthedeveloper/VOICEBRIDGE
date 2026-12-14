@@ -103,6 +103,12 @@ Planned integrations include Windows and Android agents, IPP printers, MQTT over
 5. **Reliable deployment:** encrypted transport, secrets management, monitoring, backups, signed agent updates.
 6. **Connector SDK:** documented, permission-scoped integrations.
 
+## Production authentication foundation
+
+The API supports an OIDC bearer-token mode. Configure `VOICEBRIDGE_AUTH_MODE=oidc`, `VOICEBRIDGE_ENV=production`, `VOICEBRIDGE_OIDC_ISSUER`, `VOICEBRIDGE_OIDC_AUDIENCE`, `VOICEBRIDGE_OIDC_JWKS_URL`, and `VOICEBRIDGE_TENANT_ID`. Tokens must be signed with RS256 or ES256 and contain `sub`, `exp`, `iat`, the configured tenant claim (default `tenant_id`), and an allowed role claim (default `role`: `admin`, `principal`, or `teacher`). Role and tenant claim names can be configured with `VOICEBRIDGE_ROLE_CLAIM` and `VOICEBRIDGE_TENANT_CLAIM`.
+
+Use one VOICEBRIDGE deployment and database per school tenant in this prototype. Multi-tenant shared-database isolation is not implemented yet. Development identity headers are rejected when `VOICEBRIDGE_ENV=production`.
+
 ## Local device-gateway prototype
 
 The device gateway supports one-time pairing codes (five-minute expiry), one-time credential delivery, hashed credential storage, heartbeat status, capability allowlisting, and administrator revocation. It is a local development prototype only.
