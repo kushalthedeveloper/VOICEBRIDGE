@@ -71,7 +71,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(DEMO_MODE);
   const voiceRecognizer = useRef<VoiceRecognition | null>(null);
 
-  const headers = useMemo(() => {
+  const headers = useMemo<Record<string, string>>(() => {
     if (DEMO_MODE) {
       return {
         "Content-Type": "application/json",
@@ -86,9 +86,13 @@ export default function App() {
   }, [actorId, role, oidcUser]);
 
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const requestHeaders = new Headers(headers);
+    if (init.headers) {
+      new Headers(init.headers).forEach((value, key) => requestHeaders.set(key, value));
+    }
     const response = await fetch(API + path, {
       ...init,
-      headers: { ...headers, ...(init.headers || {}) }
+      headers: requestHeaders
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`);
