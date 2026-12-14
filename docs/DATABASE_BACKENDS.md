@@ -39,6 +39,27 @@ Changing `VOICEBRIDGE_DATABASE_URL` does **not** copy data from an existing SQLi
 
 The PostgreSQL backend is covered by a dedicated PostgreSQL 16 CI integration job. A separately tested, operator-invoked data transfer utility and a production rollback runbook are still required before migrating a live school database.
 
+## SQLite-to-PostgreSQL migration utility
+
+A guarded migration utility is available at `voicebridge.migrate_sqlite`. It supports a read-only preflight by default and requires an explicit `--apply` flag to copy data.
+
+First stop the API using the source database and create a verified, restorable backup. Test the procedure against a copy of the database before any live migration. Create an empty PostgreSQL database and provide its URL through a secret/environment variable:
+
+PowerShell:
+
+```powershell
+$env:VOICEBRIDGE_MIGRATION_DESTINATION_URL = "postgresql+psycopg://USER:PASSWORD@DB-HOST:5432/voicebridge"
+python -m voicebridge.migrate_sqlite --source .\voicebridge.sqlite3
+```
+
+The first command only reports source row counts, destination state and compatible columns. It does not copy data. Review that report, confirm the target is the intended empty database, then explicitly apply:
+
+```powershell
+python -m voicebridge.migrate_sqlite --source .\voicebridge.sqlite3 --apply
+```
+
+The utility refuses a destination containing application rows, copies the six application tables in one destination transaction, verifies row counts before commit, and leaves the SQLite source unchanged. It does not copy database users, roles, server configuration, backups, or secrets. It is not yet a substitute for a school-specific migration rehearsal and signed-off rollback plan.
+
 ## Current boundaries
 
 - The current deployment model remains one database/API deployment per school.
