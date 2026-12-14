@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from voicebridge.models import (Actor, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role)
+from voicebridge.models import (Actor, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role, utc_now)
 from voicebridge.store import Store
 from voicebridge.workflows import WorkflowError, WorkflowService
 from voicebridge.device_gateway import DeviceCapabilityError, DeviceGateway, DeviceGatewayError
@@ -145,6 +145,42 @@ def complete_task(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/v1/notifications")
+def list_notifications(
+    actor: Annotated[Actor, Depends(current_actor)],
+    limit: int = Query(default=100, ge=1, le=200),
+):
+    if actor.role not in (Role.teacher, Role.principal, Role.admin):
+        raise HTTPException(status_code=403, detail="This role cannot access the notification inbox.")
+    if not actor.tenant_id:
+        raise HTTPException(status_code=403, detail="A tenant identity is required.")
+    return {"notifications": store.list_notifications(
+        actor.tenant_id, actor.actor_id, actor.role.value, limit=limit
+    )}
+
+
+@app.post("/v1/notifications/{notification_id}/read")
+def mark_notification_read(
+    notification_id: str,
+    actor: Annotated[Actor, Depends(current_actor)],
+):
+    if actor.role not in (Role.teacher, Role.principal, Role.admin):
+        raise HTTPException(status_code=403, detail="This role cannot access the notification inbox.")
+    if not actor.tenant_id:
+        raise HTTPException(status_code=403, detail="A tenant identity is required.")
+    notification = store.mark_notification_read(
+        notification_id, actor.tenant_id, actor.actor_id, actor.role.value, utc_now().isoformat()
+    )
+    if notification is None:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    store.add_audit(AuditEvent(
+        actor_id=actor.actor_id, actor_role=actor.role,
+        action="notification.marked_read", resource_id=notification_id,
+        details={"category": notification.category},
+    ))
+    return {"notification": notification}
 
 
 @app.get("/v1/audit")
