@@ -119,7 +119,7 @@ For production remote pairing, configure `VOICEBRIDGE_ENV=production`, `VOICEBRI
 
 Only read-only status capabilities are currently accepted. No remote commands, file access, arbitrary shell execution, or printer execution are implemented.
 
-## Cross-platform applications
+## Windows device agent\n\nA small read-only Windows agent can send authenticated online heartbeats after explicit device pairing. See [Windows agent instructions](agents/windows/README.md). It does not execute commands or access user files.\n\n## Cross-platform applications
 
 The shared dashboard is being packaged for Android, iOS, Windows, Linux, and macOS. Build artifacts are produced by the **Build VOICEBRIDGE installers** GitHub Actions workflow. See [cross-platform build instructions](docs/PLATFORM_BUILDS.md) for the exact status and platform signing requirements.
 
