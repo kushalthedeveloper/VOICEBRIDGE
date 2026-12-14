@@ -58,7 +58,7 @@ The first command only reports source row counts, destination state and compatib
 python -m voicebridge.migrate_sqlite --source .\voicebridge.sqlite3 --apply
 ```
 
-The utility refuses a destination containing application rows, copies the six application tables in one destination transaction, verifies row counts before commit, and leaves the SQLite source unchanged. It does not copy database users, roles, server configuration, backups, or secrets. It is not yet a substitute for a school-specific migration rehearsal and signed-off rollback plan.
+The utility refuses a destination containing application rows, rejects the source file as its own destination, rejects ephemeral in-memory SQLite targets, and stops if the destination schema cannot preserve every source column. It copies the six application tables in batches of 500 within one destination transaction, verifies row counts before commit, and leaves the SQLite source unchanged. It does not copy database users, roles, server configuration, backups, or secrets. It is not yet a substitute for a school-specific migration rehearsal and signed-off rollback plan.
 
 ## Current boundaries
 
