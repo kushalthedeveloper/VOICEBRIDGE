@@ -81,6 +81,7 @@ def test_sqlite_migration_apply_copies_and_verifies_rows(tmp_path):
             assert db.execute(text("SELECT COUNT(*) FROM device_pairings")).scalar_one() == 1
             assert db.execute(text("SELECT COUNT(*) FROM devices")).scalar_one() == 1
             assert db.execute(text("SELECT COUNT(*) FROM device_credentials")).scalar_one() == 1
+            assert db.execute(text("SELECT COUNT(*) FROM notifications")).scalar_one() == 0
     finally:
         engine.dispose()
 
