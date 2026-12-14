@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, inspect, make_url, text
 from sqlalchemy.engine import Engine
 
 from voicebridge.store import Store
@@ -41,15 +41,30 @@ def migrate_sqlite(
     Default mode is a read-only preflight. Applying is explicit, and all destination
     inserts occur in one transaction. This intentionally does not delete source data.
     """
-    if not destination_url or destination_url.startswith("sqlite") is False and not (
-        destination_url.startswith("postgresql://")
-        or destination_url.startswith("postgresql+psycopg://")
-        or destination_url.startswith("postgres://")
-    ):
+    if not destination_url:
         raise ValueError("Destination must be a SQLite or PostgreSQL SQLAlchemy URL.")
+    normalized_url = destination_url
+    if normalized_url.startswith("postgres://"):
+        normalized_url = "postgresql+psycopg://" + normalized_url[len("postgres://"):]
+    elif normalized_url.startswith("postgresql://"):
+        normalized_url = "postgresql+psycopg://" + normalized_url[len("postgresql://"):]
+    try:
+        parsed_destination = make_url(normalized_url)
+    except Exception as exc:
+        raise ValueError("Destination database URL is invalid.") from exc
+    if parsed_destination.drivername.split("+", 1)[0] not in {"sqlite", "postgresql"}:
+        raise ValueError("Destination must use SQLite or PostgreSQL.")
+    if parsed_destination.drivername.startswith("sqlite"):
+        destination_database = parsed_destination.database
+        if not destination_database or destination_database == ":memory:":
+            raise ValueError("A file-backed SQLite or PostgreSQL destination is required.")
+        source_resolved = Path(source_path).expanduser().resolve()
+        destination_resolved = Path(destination_database).expanduser().resolve()
+        if source_resolved == destination_resolved:
+            raise ValueError("Source and destination must be different database files.")
 
     source = _sqlite_engine(source_path)
-    destination = Store(destination_url)
+    destination = Store(normalized_url)
     try:
         _integrity_check(source)
         source_inspector = inspect(source)
