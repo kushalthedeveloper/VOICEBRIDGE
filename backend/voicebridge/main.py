@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from voicebridge.models import (Actor, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role, utc_now)
+from voicebridge.models import (Actor, AuditEvent, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role, utc_now)
 from voicebridge.store import Store
 from voicebridge.workflows import WorkflowError, WorkflowService
 from voicebridge.device_gateway import DeviceCapabilityError, DeviceGateway, DeviceGatewayError
