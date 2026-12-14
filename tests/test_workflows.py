@@ -125,10 +125,39 @@ def test_resolve_then_approve_creates_assigned_task():
     )
     assert read.status_code == 200
     assert read.json()["notification"]["read_at"] is not None
+    preferences = client.get("/v1/notification-preferences", headers=headers("teacher-1", "teacher"))
+    assert preferences.status_code == 200
+    assert preferences.json()["preferences"]["task_assigned_in_app"] is True
+    disabled = client.put(
+        "/v1/notification-preferences",
+        headers=headers("teacher-1", "teacher"),
+        json={
+            "tenant_id": "local-development",
+            "recipient_id": "teacher-1",
+            "recipient_role": "teacher",
+            "task_assigned_in_app": False,
+        },
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["preferences"]["task_assigned_in_app"] is False
     assert client.post(
         f"/v1/notifications/{notification['notification_id']}/read",
         headers=headers("teacher-2", "teacher"),
     ).status_code == 404
+
+
+def test_teacher_cannot_change_another_users_notification_preferences():
+    response = client.put(
+        "/v1/notification-preferences",
+        headers=headers("teacher-a", "teacher"),
+        json={
+            "tenant_id": "local-development",
+            "recipient_id": "teacher-b",
+            "recipient_role": "teacher",
+            "task_assigned_in_app": False,
+        },
+    )
+    assert response.status_code == 403
 
 
 def test_teacher_cannot_read_another_users_notification(monkeypatch):
