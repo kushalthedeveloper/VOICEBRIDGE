@@ -55,6 +55,7 @@ class Store:
                 CREATE TABLE IF NOT EXISTS device_credentials (
                     device_id TEXT PRIMARY KEY,
                     token_hash TEXT NOT NULL UNIQUE,
+                    expires_at TEXT NOT NULL,
                     revoked_at TEXT
                 );
             """)
@@ -65,6 +66,14 @@ class Store:
                 db.execute(
                     "ALTER TABLE device_pairings ADD COLUMN created_by_role "
                     "TEXT NOT NULL DEFAULT 'principal'"
+                )
+            credential_columns = {
+                row["name"] for row in db.execute("PRAGMA table_info(device_credentials)")
+            }
+            if "expires_at" not in credential_columns:
+                db.execute(
+                    "ALTER TABLE device_credentials ADD COLUMN expires_at "
+                    "TEXT NOT NULL DEFAULT '1970-01-01T00:00:00+00:00'"
                 )
 
     def save_preview(self, preview: InstructionPreview) -> None:
@@ -137,7 +146,7 @@ class Store:
                 (code_hash, created_by, created_by_role, expires_at),
             )
 
-    def claim_device_pairing(self, code_hash: str, device, token_hash: str, now: str) -> tuple[str, str] | None:
+    def claim_device_pairing(self, code_hash: str, device, token_hash: str, token_expires_at: str, now: str) -> tuple[str, str] | None:
         with self._lock, self._connect() as db:
             cursor = db.execute(
                 "UPDATE device_pairings SET claimed_at = ? "
@@ -155,8 +164,8 @@ class Store:
                 (device.device_id, device.model_dump_json()),
             )
             db.execute(
-                "INSERT INTO device_credentials(device_id, token_hash) VALUES (?, ?)",
-                (device.device_id, token_hash),
+                "INSERT INTO device_credentials(device_id, token_hash, expires_at) VALUES (?, ?, ?)",
+                (device.device_id, token_hash, token_expires_at),
             )
             return row["created_by"], row["created_by_role"]
 
@@ -164,10 +173,10 @@ class Store:
         from voicebridge.models import DeviceRecord
         with self._connect() as db:
             row = db.execute(
-                "SELECT d.payload, c.revoked_at FROM devices d JOIN device_credentials c ON c.device_id = d.device_id WHERE c.token_hash = ?",
+                "SELECT d.payload, c.revoked_at, c.expires_at FROM devices d JOIN device_credentials c ON c.device_id = d.device_id WHERE c.token_hash = ?",
                 (token_hash,),
             ).fetchone()
-        if row is None or row["revoked_at"] is not None:
+        if row is None or row["revoked_at"] is not None or row["expires_at"] <= __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat():
             return None
         return DeviceRecord.model_validate_json(row["payload"])
 
