@@ -287,3 +287,33 @@ def test_device_without_battery_capability_cannot_submit_battery_telemetry(monke
         json={"state": "online", "battery_status": {"level_percent": 50, "is_charging": False}},
     )
     assert response.status_code == 403
+
+
+def test_device_list_marks_old_heartbeat_stale(monkeypatch):
+    from datetime import timedelta
+    from voicebridge import device_gateway as gateway_module
+
+    monkeypatch.setenv("VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION", "true")
+    monkeypatch.setenv("VOICEBRIDGE_ENV", "development")
+    issued = client.post("/v1/devices/pairing-codes", headers=headers())
+    claimed = client.post("/v1/devices/claim", json={
+        "pairing_code": issued.json()["pairing_code"],
+        "name": "Heartbeat freshness test",
+        "platform": "android",
+        "capabilities": ["device.status.read"],
+    })
+    token = claimed.json()["device_token"]
+    heartbeat = client.post(
+        "/v1/devices/heartbeat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"state": "online"},
+    )
+    assert heartbeat.status_code == 200
+
+    real_now = gateway_module.utc_now
+    monkeypatch.setattr(gateway_module, "utc_now", lambda: real_now() + timedelta(minutes=5))
+    response = client.get("/v1/devices", headers=headers())
+    assert response.status_code == 200
+    device = next(item for item in response.json()["devices"] if item["device_id"] == claimed.json()["device"]["device_id"])
+    assert device["connection_status"] == "stale"
+    assert device["state"] == "online"  # Stored device state is not silently rewritten.
