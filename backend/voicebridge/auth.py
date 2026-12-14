@@ -24,6 +24,8 @@ def _decode_claims(token: str) -> dict[str, Any]:
     jwks_url = os.getenv("VOICEBRIDGE_OIDC_JWKS_URL", "").strip()
     if not issuer or not audience or not jwks_url:
         raise OIDCAuthError("OIDC issuer, audience, and JWKS URL must be configured.")
+    if not issuer.startswith("https://") or not jwks_url.startswith("https://"):
+        raise OIDCAuthError("Production OIDC issuer and JWKS endpoints must use HTTPS.")
 
     try:
         signing_key = _jwks_client(jwks_url).get_signing_key_from_jwt(token)
