@@ -159,7 +159,7 @@ def test_oidc_mode_requires_bearer_token(monkeypatch):
     monkeypatch.setenv("VOICEBRIDGE_ENV", "production")
     monkeypatch.setenv("VOICEBRIDGE_AUTH_MODE", "oidc")
     response = client.get("/v1/tasks", headers=headers())
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 def test_oidc_claims_require_matching_tenant_and_allowed_role(monkeypatch):
