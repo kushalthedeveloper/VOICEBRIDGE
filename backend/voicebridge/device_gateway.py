@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from voicebridge.models import Actor, AuditEvent, DeviceClaimInput, DeviceRecord, DeviceState, utc_now
 from voicebridge.store import Store
