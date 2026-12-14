@@ -23,6 +23,6 @@ where = ["backend"]
 include = ["voicebridge*"]
 
 [tool.pytest.ini_options]
-pythonpath = ["backend"]
+pythonpath = ["backend", "."]
 testpaths = ["tests"]
 addopts = "-q"
