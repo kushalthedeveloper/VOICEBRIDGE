@@ -31,3 +31,11 @@ footer{display:flex;justify-content:space-between;padding:25px 2px 35px;color:#6
 @media(max-width:650px){.shell{width:calc(100% - 24px)}.hero{padding:44px 0 30px}.hero-stat{display:none}.panel{padding:18px}.identity{align-items:stretch;flex-direction:column}.identity>div{width:100%}.identity p{margin:0}.fields{grid-template-columns:1fr}.task{flex-wrap:wrap}.task-copy{min-width:calc(100% - 50px)}.status{margin-left:43px}.composer-footer{align-items:stretch;flex-direction:column}.composer-footer button{width:100%}footer{font-size:8px}}
 
 .demo-banner{margin:18px 0 0;padding:12px 15px;border:1px solid #8b7138;background:#382e1b;color:#ffe0a0;border-radius:9px;font:10px/1.6 "DM Mono",monospace;letter-spacing:.3px}
+
+.voice-row{display:flex;align-items:center;gap:10px;margin:0 0 10px}
+.voice-row select{width:auto;min-width:150px}
+.voice-row>span{font-size:10px;color:#8291a8}
+.voice-button{background:#1d3042;color:#dce8f6;border:1px solid #42617b;white-space:nowrap}
+.voice-button.listening{background:#512b32;border-color:#a64d59;color:#ffe2e5}
+.voice-status{font-size:11px;color:#b7f36b;margin:0 0 10px}
+@media(max-width:650px){.voice-row{align-items:stretch;flex-direction:column}.voice-row select{width:100%}.voice-row button{width:100%}}
