@@ -212,7 +212,7 @@ def device_heartbeat(request: Request, body: DeviceHeartbeatInput,
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Device bearer credential is required.")
     try:
-        return devices.heartbeat(authorization[7:].strip(), body.state, body.printer_status)
+        return devices.heartbeat(authorization[7:].strip(), body.state, body.printer_status, body.battery_status)
     except DeviceCapabilityError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except PermissionError as exc:
