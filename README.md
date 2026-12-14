@@ -4,7 +4,7 @@
 
 VOICEBRIDGE is a permission-based platform for turning natural-language instructions into clear, reviewable workflows across connected devices. Its first vertical is school operations: helping principals issue unambiguous instructions and helping teachers understand, complete, and track assigned work.
 
-> This repository contains an early development foundation, not a production-ready device-control system. Device integrations, authentication, deployment hardening, and multilingual speech workflows are planned stages.
+> This repository contains an early development foundation, not a production-ready device-control system. OIDC authentication is now wired into the dashboard, but it remains disabled until the school configures its identity provider and API deployment. Device integrations and deployment hardening remain in progress.
 
 ## What is in this first build
 
@@ -102,6 +102,20 @@ Planned integrations include Windows and Android agents, IPP printers, MQTT over
 4. **Voice and AI:** speech-to-text, text-to-speech, multilingual commands, clarification and evaluation.
 5. **Reliable deployment:** encrypted transport, secrets management, monitoring, backups, signed agent updates.
 6. **Connector SDK:** documented, permission-scoped integrations.
+
+## Dashboard OIDC sign-in
+
+The dashboard now uses the OIDC authorization-code flow with PKCE. It does not send development identity headers outside demo mode. Configure these build-time variables for a real deployment:
+
+- `VITE_API_URL`: HTTPS base URL of the VOICEBRIDGE API.
+- `VITE_OIDC_AUTHORITY`: HTTPS issuer URL of the school's identity provider.
+- `VITE_OIDC_CLIENT_ID`: public SPA client ID (no client secret belongs in the browser).
+- `VITE_OIDC_SCOPE`: optional scopes; defaults to `openid profile`.
+- `VITE_OIDC_ROLE_CLAIM`: optional role claim name; defaults to `role`.
+
+Register the exact redirect URI `<dashboard-origin><base-path>auth/callback` and post-logout URI `<dashboard-origin><base-path>` at the identity provider. The provider must issue an API-audience access token containing the configured role and tenant claims. The API independently validates the token signature, issuer, audience, expiry, role and tenant. The GitHub Pages site remains a demo build and is not configured for real school sign-in.
+
+If the dashboard and API use different origins, set `VOICEBRIDGE_CORS_ORIGINS` on the API to a comma-separated list of exact HTTPS dashboard origins. Do not use a wildcard. Prefer a same-origin reverse proxy where possible.
 
 ## Production authentication foundation
 
