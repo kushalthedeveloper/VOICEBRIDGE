@@ -122,3 +122,26 @@ def test_sqlite_migration_rolls_back_all_tables_on_insert_failure(tmp_path):
             assert db.execute(text("SELECT COUNT(*) FROM audit")).scalar_one() == 0
     finally:
         engine.dispose()
+
+
+def test_sqlite_migration_refuses_to_drop_source_columns(tmp_path):
+    source = tmp_path / "source.sqlite3"
+    destination = tmp_path / "destination.sqlite3"
+    _seed(source)
+    Store(str(destination))
+    with sqlite3.connect(source) as db:
+        db.execute("ALTER TABLE previews ADD COLUMN legacy_metadata TEXT")
+        db.execute(
+            "UPDATE previews SET legacy_metadata = 'must-not-be-dropped' "
+            "WHERE preview_id = 'preview-1'"
+        )
+
+    with pytest.raises(RuntimeError, match="cannot preserve source columns"):
+        migrate_sqlite(str(source), _url(destination), apply=True)
+
+    engine = create_engine(_url(destination))
+    try:
+        with engine.connect() as db:
+            assert db.execute(text("SELECT COUNT(*) FROM previews")).scalar_one() == 0
+    finally:
+        engine.dispose()
