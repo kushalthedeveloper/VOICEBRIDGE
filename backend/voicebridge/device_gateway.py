@@ -43,11 +43,16 @@ class DeviceGateway:
         now = utc_now()
         device = DeviceRecord(
             name=body.name.strip(), platform=body.platform.strip().lower(),
-            capabilities=sorted(set(body.capabilities)), paired_by="local-pairing-admin",
+            capabilities=sorted(set(body.capabilities)), paired_by="pending",
             paired_at=now,
         )
-        if not self.store.claim_device_pairing(_sha256(body.pairing_code), device, _sha256(token), now.isoformat()):
+        created_by = self.store.claim_device_pairing(
+            _sha256(body.pairing_code), device, _sha256(token), now.isoformat()
+        )
+        if created_by is None:
             raise DeviceGatewayError("Pairing code is invalid, expired, or already used.")
+        device.paired_by = created_by
+        self.store.update_device(device)
         return device, token
 
     def heartbeat(self, token: str, state: DeviceState):
