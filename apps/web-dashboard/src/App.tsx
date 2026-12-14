@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { SpeechRecognition } from "@capacitor-community/speech-recognition";
 
 type Role = "principal" | "teacher" | "admin";
 type Preview = {
@@ -146,11 +148,58 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  async function startNativeVoiceCapture() {
+    setListening(true);
+    setVoiceStatus("Checking microphone and speech-recognition permissions…");
+    try {
+      const availability = await SpeechRecognition.available();
+      if (!availability.available) {
+        setVoiceStatus("Native speech recognition is unavailable on this device. You can type the instruction instead.");
+        return;
+      }
+      let permission = await SpeechRecognition.checkPermissions();
+      if (permission.speechRecognition !== "granted") {
+        permission = await SpeechRecognition.requestPermissions();
+      }
+      if (permission.speechRecognition !== "granted") {
+        setVoiceStatus("Microphone or speech-recognition permission was not granted.");
+        return;
+      }
+      setVoiceStatus("Microphone active for one instruction. Speak now.");
+      const result = await SpeechRecognition.start({
+        language: voiceLanguage,
+        maxResults: 1,
+        partialResults: false,
+        popup: false
+      });
+      const transcript = result.matches?.[0]?.trim();
+      if (transcript) {
+        setInstruction(current => [current, transcript].filter(Boolean).join(" "));
+        setVoiceStatus("Transcript added to the draft. Review it before approval.");
+      } else {
+        setVoiceStatus("No speech was transcribed. You can try again or type the instruction.");
+      }
+    } catch {
+      setVoiceStatus("Native speech recognition failed or was unavailable for this language. You can type the instruction instead.");
+    } finally {
+      setListening(false);
+    }
+  }
+
   function toggleVoiceCapture() {
     if (listening) {
-      voiceRecognizer.current?.stop();
+      if (Capacitor.isNativePlatform()) {
+        void SpeechRecognition.stop().catch(() => undefined);
+      } else {
+        voiceRecognizer.current?.stop();
+      }
       setListening(false);
       setVoiceStatus("Voice capture stopped.");
+      return;
+    }
+
+    if (Capacitor.isNativePlatform()) {
+      void startNativeVoiceCapture();
       return;
     }
 
@@ -196,7 +245,12 @@ export default function App() {
     }
   }
 
-  useEffect(() => () => voiceRecognizer.current?.stop(), []);
+  useEffect(() => () => {
+    voiceRecognizer.current?.stop();
+    if (Capacitor.isNativePlatform()) {
+      void SpeechRecognition.stop().catch(() => undefined);
+    }
+  }, []);
   return (
     <main className="shell">
       <header className="topbar">
@@ -232,7 +286,7 @@ export default function App() {
           <button type="button" className={`voice-button ${listening ? "listening" : ""}`} onClick={toggleVoiceCapture}>
             {listening ? "Stop microphone" : "Speak instruction"} <b>{listening ? "■" : "●"}</b>
           </button>
-          <span>One-time mic capture. Browser speech services may process audio; avoid student-sensitive details.</span>
+          <span>One-time mic capture. Device/browser speech services may process audio; avoid student-sensitive details.</span>
         </div>
         {voiceStatus && <p className="voice-status" aria-live="polite">{voiceStatus}</p>}
         <textarea value={instruction} onChange={e => setInstruction(e.target.value)} placeholder="Example: Prepare the science timetable and share it with all teachers by Friday." rows={4} />
