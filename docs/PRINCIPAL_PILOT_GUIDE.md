@@ -110,3 +110,10 @@ When a principal or admin approves a task with an explicit teacher assignee, VOI
 The current delivery status is `in_app_available`: it means the record is available in the VOICEBRIDGE inbox. It does not mean an email, SMS, WhatsApp, mobile push, or external message was delivered. No external notification provider is configured or contacted. Notifications contain the task title and optional due date, not the full instruction text.
 
 The notification table is added through the versioned schema initializer. SQLite-to-PostgreSQL migration includes notification records and treats a missing notification table in an older source database as an empty table.
+
+
+### Notification preferences
+
+Each authenticated user can enable or disable in-app task-assignment notifications for their own account. The default is enabled. Preferences are scoped by tenant, user ID, and role; users cannot change another account's settings. When disabled, future task-assignment inbox records are not created for that user. Existing notifications remain in the inbox.
+
+Email, SMS, WhatsApp, and mobile push delivery are not configured or enabled by this preference. They remain unavailable until a provider, separate channel-specific consent, and delivery monitoring are implemented.
