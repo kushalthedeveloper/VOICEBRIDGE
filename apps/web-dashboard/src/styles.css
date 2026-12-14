@@ -64,3 +64,18 @@ footer{display:flex;justify-content:space-between;padding:25px 2px 35px;color:#6
 .auth-panel button{margin-top:12px}
 .auth-error{color:#ffb9c0!important}
 .signout{margin-left:12px;padding:7px 10px;background:#1b2940;color:#dce5f2;border:1px solid #34445d;font-size:10px}
+
+
+.notification-panel { margin-top: 1.25rem; }
+.notification-list { display: grid; gap: .75rem; }
+.notification { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem; border: 1px solid var(--line, #d9e0e8); border-radius: 14px; }
+.notification.unread { background: rgba(69, 116, 190, .07); border-color: rgba(69, 116, 190, .35); }
+.notification.read { opacity: .78; }
+.notification-copy { min-width: 0; }
+.notification-copy strong { display: block; }
+.notification-copy p { margin: .35rem 0; overflow-wrap: anywhere; }
+.notification-copy small, .read-label { color: var(--muted, #687386); font-size: .78rem; }
+.notification button { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .notification { align-items: flex-start; flex-direction: column; }
+}
