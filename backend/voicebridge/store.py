@@ -56,10 +56,13 @@ class Store:
         self._initialize()
 
     def _initialize(self) -> None:
+        # SQLite journal mode is configured before opening the schema transaction.
+        if self.dialect == "sqlite" and ":memory:" not in str(self.engine.url):
+            with self.engine.connect() as connection:
+                connection.exec_driver_sql("PRAGMA journal_mode = WAL")
+                connection.exec_driver_sql("PRAGMA foreign_keys = ON")
+                connection.commit()
         with self.engine.begin() as db:
-            if self.dialect == "sqlite" and ":memory:" not in str(self.engine.url):
-                db.execute(text("PRAGMA journal_mode = WAL"))
-                db.execute(text("PRAGMA foreign_keys = ON"))
             db.execute(text("""
                 CREATE TABLE IF NOT EXISTS previews (
                     preview_id TEXT PRIMARY KEY,
@@ -225,7 +228,7 @@ class Store:
     def list_audit(self, limit: int = 100) -> list[AuditEvent]:
         with self.engine.connect() as db:
             rows = db.execute(
-                text("SELECT payload FROM audit LIMIT :limit"), {"limit": limit}
+                text("SELECT payload FROM audit")
             ).mappings().all()
         events = [AuditEvent.model_validate_json(row["payload"]) for row in rows]
         events.sort(key=lambda event: event.created_at, reverse=True)
