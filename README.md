@@ -144,3 +144,8 @@ pytest
 ```
 
 See [SECURITY.md](SECURITY.md) before connecting devices or handling real data.
+
+
+### Read-only printer status
+
+Windows devices can optionally be paired with the `printer.status.read` capability. The Windows agent then reports local printer queue status and queued-job counts to the authenticated device registry. This is read-only telemetry; VOICEBRIDGE does not submit, pause, resume or cancel print jobs.
