@@ -30,6 +30,7 @@ type Device = {
   paired_by: string;
   paired_at: string;
   last_seen_at: string | null;
+  connection_status: "fresh" | "stale" | "never_seen";
   printer_status: { printer_name: string; status: string; jobs_waiting: number; is_default: boolean }[];
   battery_status: { level_percent: number; is_charging: boolean } | null;
   revoked_at: string | null;
@@ -503,7 +504,7 @@ export default function App() {
           {deviceNotice && <p className="device-help">{deviceNotice}</p>}
           {devices.length === 0 ? <div className="empty"><span>⌁</span><strong>No paired devices loaded</strong><p>Generate a pairing code, then refresh after a device claims it.</p></div> : <div className="device-list">{devices.map(device => <article className="device" key={device.device_id}>
             <div className="device-symbol">▣</div>
-            <div className="device-copy"><strong>{device.name}</strong><p>{device.platform} · {device.capabilities.join(", ") || "No capabilities"}</p><small>{device.last_seen_at ? `Last seen: ${new Date(device.last_seen_at).toLocaleString()}` : "Waiting for first heartbeat"}</small>{device.battery_status && <small className="printer-status">Battery: {device.battery_status.level_percent}% · {device.battery_status.is_charging ? "charging" : "not charging"}</small>}{device.printer_status?.length > 0 && <small className="printer-status">{device.printer_status.map(printer => `${printer.printer_name}: ${printer.status} · ${printer.jobs_waiting} queued`).join(" | ")}</small>}</div>
+            <div className="device-copy"><strong>{device.name}</strong><p>{device.platform} · {device.capabilities.join(", ") || "No capabilities"}</p><small>{device.last_seen_at ? `Last seen: ${new Date(device.last_seen_at).toLocaleString()}` : "Waiting for first heartbeat"}</small><small className="printer-status">Connection freshness: {device.connection_status === "fresh" ? "recent" : device.connection_status === "stale" ? "stale — check device connection" : "no heartbeat yet"}</small>{device.battery_status && <small className="printer-status">Battery: {device.battery_status.level_percent}% · {device.battery_status.is_charging ? "charging" : "not charging"}</small>}{device.printer_status?.length > 0 && <small className="printer-status">{device.printer_status.map(printer => `${printer.printer_name}: ${printer.status} · ${printer.jobs_waiting} queued`).join(" | ")}</small>}</div>
             <span className={`status ${device.revoked_at ? "blocked" : device.state}`}>{device.revoked_at ? "revoked" : device.state}</span>
             {role === "admin" && !device.revoked_at && <button className="secondary" disabled={deviceBusy} onClick={() => revokeDevice(device.device_id)}>Revoke</button>}
           </article>)}</div>}
