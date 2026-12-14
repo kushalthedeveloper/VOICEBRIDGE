@@ -5,6 +5,7 @@ from ipaddress import ip_address
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from voicebridge.models import (Actor, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role)
 from voicebridge.store import Store
@@ -20,6 +21,22 @@ app = FastAPI(
 store = Store()
 service = WorkflowService(store)
 devices = DeviceGateway(store)
+
+# Explicit origin allowlist for a separately hosted dashboard. Never use "*" here.
+_cors_origins = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("VOICEBRIDGE_CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
+if _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Actor-Id", "X-Actor-Role"],
+        max_age=600,
+    )
 
 
 def current_actor(
