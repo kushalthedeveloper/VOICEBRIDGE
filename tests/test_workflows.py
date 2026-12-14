@@ -200,3 +200,22 @@ def test_oidc_rejects_unrecognized_role(monkeypatch):
         assert False, "Unknown roles must not receive access."
     except auth.OIDCAuthError:
         pass
+
+
+def test_production_device_claim_requires_https_and_oidc(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("VOICEBRIDGE_ENV", "production")
+    monkeypatch.setenv("VOICEBRIDGE_AUTH_MODE", "oidc")
+    body = {
+        "pairing_code": "a" * 32,
+        "name": "Remote Test Device",
+        "platform": "windows",
+        "capabilities": ["device.status.read"],
+    }
+    insecure = client.post("/v1/devices/claim", json=body)
+    assert insecure.status_code == 403
+
+    secure_client = TestClient(app, base_url="https://testserver")
+    secure = secure_client.post("/v1/devices/claim", json=body)
+    assert secure.status_code == 400  # HTTPS gate passed; the fake pairing code is invalid.
