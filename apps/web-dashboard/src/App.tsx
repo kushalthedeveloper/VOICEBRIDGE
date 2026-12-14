@@ -46,7 +46,7 @@ type VoiceRecognition = {
 };
 type VoiceRecognitionConstructor = new () => VoiceRecognition;
 
-const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const API = import.meta.env.VITE_API_URL || (Capacitor.isNativePlatform() ? "" : "http://127.0.0.1:8000");
 const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 
 export default function App() {
