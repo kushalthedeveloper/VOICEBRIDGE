@@ -86,6 +86,20 @@ def test_sqlite_migration_apply_copies_and_verifies_rows(tmp_path):
         engine.dispose()
 
 
+def test_sqlite_migration_accepts_legacy_source_without_notifications_table(tmp_path):
+    source = tmp_path / "legacy-source.sqlite3"
+    destination = tmp_path / "destination.sqlite3"
+    _seed(source)
+    with sqlite3.connect(source) as db:
+        db.execute("DROP TABLE notifications")
+    Store(str(destination))
+
+    report = migrate_sqlite(str(source), _url(destination), apply=True)
+
+    assert report["applied"] is True
+    assert report["source_rows"]["notifications"] == 0
+
+
 def test_sqlite_migration_refuses_nonempty_destination(tmp_path):
     source = tmp_path / "source.sqlite3"
     destination = tmp_path / "destination.sqlite3"
