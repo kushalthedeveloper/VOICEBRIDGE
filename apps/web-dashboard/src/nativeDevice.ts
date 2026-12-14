@@ -82,7 +82,7 @@ export async function sendNativeDeviceHeartbeat(apiBase: string): Promise<void> 
     const capabilities = JSON.parse(capabilityRecord.value || "[]") as string[];
     if (!capabilities.includes("battery.status.read")) throw new Error("battery capability not enrolled");
     const battery = await Device.getBatteryInfo();
-    if (Number.isFinite(battery.batteryLevel) && typeof battery.isCharging === "boolean") {
+    if (typeof battery.batteryLevel === "number" && Number.isFinite(battery.batteryLevel) && typeof battery.isCharging === "boolean") {
       batteryStatus = {
         level_percent: Math.max(0, Math.min(100, Math.round(battery.batteryLevel * 100))),
         is_charging: battery.isCharging
