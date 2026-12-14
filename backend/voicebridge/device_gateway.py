@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import hashlib
+import secrets
+from datetime import datetime, timedelta
+
+from voicebridge.models import Actor, AuditEvent, DeviceClaimInput, DeviceRecord, DeviceState, utc_now
+from voicebridge.store import Store
+
+ALLOWED_STATUS_CAPABILITIES = {
+    "device.status.read", "battery.status.read", "printer.status.read", "network.status.read",
+}
+
+
+class DeviceGatewayError(Exception):
+    pass
+
+
+def _sha256(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+class DeviceGateway:
+    def __init__(self, store: Store) -> None:
+        self.store = store
+
+    def issue_pairing_code(self, actor: Actor):
+        code = secrets.token_urlsafe(32)
+        expires_at = utc_now() + timedelta(minutes=5)
+        self.store.create_device_pairing(_sha256(code), actor.actor_id, expires_at.isoformat())
+        self.store.add_audit(AuditEvent(
+            actor_id=actor.actor_id, actor_role=actor.role,
+            action="device.pairing_code_issued", resource_id="pending",
+            details={"expires_at": expires_at.isoformat()},
+        ))
+        return code, expires_at
+
+    def claim(self, body: DeviceClaimInput):
+        unsupported = sorted(set(body.capabilities) - ALLOWED_STATUS_CAPABILITIES)
+        if unsupported:
+            raise DeviceGatewayError("Unsupported capability requested: " + ", ".join(unsupported))
+        token = secrets.token_urlsafe(48)
+        now = utc_now()
+        device = DeviceRecord(
+            name=body.name.strip(), platform=body.platform.strip().lower(),
+            capabilities=sorted(set(body.capabilities)), paired_by="local-pairing-admin",
+            paired_at=now,
+        )
+        if not self.store.claim_device_pairing(_sha256(body.pairing_code), device, _sha256(token), now.isoformat()):
+            raise DeviceGatewayError("Pairing code is invalid, expired, or already used.")
+        return device, token
+
+    def heartbeat(self, token: str, state: DeviceState):
+        device = self.store.get_device_for_token(_sha256(token))
+        if device is None:
+            raise PermissionError("Device credential is invalid or revoked.")
+        device.state = state
+        device.last_seen_at = utc_now()
+        self.store.update_device(device)
+        return device
+
+    def revoke(self, actor: Actor, device_id: str):
+        device = self.store.get_device(device_id)
+        if device is None:
+            raise LookupError("Device not found.")
+        if device.revoked_at is not None:
+            return
+        now = utc_now()
+        device.revoked_at = now
+        device.state = DeviceState.offline
+        self.store.update_device(device)
+        self.store.revoke_device(device_id, now.isoformat())
+        self.store.add_audit(AuditEvent(
+            actor_id=actor.actor_id, actor_role=actor.role,
+            action="device.revoked", resource_id=device_id,
+        ))
