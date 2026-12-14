@@ -202,7 +202,7 @@ def list_devices(request: Request, actor: Annotated[Actor, Depends(current_actor
     require_device_gateway_access(request)
     if actor.role not in (Role.principal, Role.admin):
         raise HTTPException(status_code=403, detail="Only principals and admins can list devices.")
-    return {"devices": devices.store.list_devices()}
+    return {"devices": devices.list_devices()}
 
 
 @app.post("/v1/devices/heartbeat")
