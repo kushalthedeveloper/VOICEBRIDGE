@@ -86,6 +86,20 @@ class AuditEvent(BaseModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class NotificationRecord(BaseModel):
+    notification_id: str = Field(default_factory=new_id)
+    tenant_id: str = Field(min_length=1, max_length=120)
+    recipient_id: str = Field(min_length=1, max_length=120)
+    recipient_role: Role
+    category: str = Field(min_length=1, max_length=60)
+    title: str = Field(min_length=1, max_length=160)
+    message: str = Field(min_length=1, max_length=500)
+    resource_id: str = Field(min_length=1, max_length=120)
+    delivery_status: str = "in_app_available"
+    created_at: datetime = Field(default_factory=utc_now)
+    read_at: datetime | None = None
+
+
 class DeviceState(str, Enum):
     online = "online"
     idle = "idle"
