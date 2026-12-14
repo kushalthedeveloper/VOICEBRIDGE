@@ -140,6 +140,28 @@ def test_resolve_then_approve_creates_assigned_task():
     )
     assert disabled.status_code == 200
     assert disabled.json()["preferences"]["task_assigned_in_app"] is False
+
+    second_preview = client.post(
+        "/v1/instructions/preview",
+        headers=headers(),
+        json={"text": "Prepare the science lab inventory."},
+    ).json()
+    second_answers = {
+        item: "Confirmed by principal for this test."
+        for item in second_preview["clarification_needed"]
+    }
+    assert client.post(
+        f"/v1/instructions/{second_preview['preview_id']}/resolve",
+        headers=headers(),
+        json={"answers": second_answers, "assignee": "teacher-1"},
+    ).status_code == 200
+    assert client.post(
+        f"/v1/instructions/{second_preview['preview_id']}/approve",
+        headers=headers(),
+    ).status_code == 200
+    after_opt_out = client.get("/v1/notifications", headers=headers("teacher-1", "teacher"))
+    assert len(after_opt_out.json()["notifications"]) == 1
+
     assert client.post(
         f"/v1/notifications/{notification['notification_id']}/read",
         headers=headers("teacher-2", "teacher"),
