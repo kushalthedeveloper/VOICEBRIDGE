@@ -103,6 +103,10 @@ Planned integrations include Windows and Android agents, IPP printers, MQTT over
 5. **Reliable deployment:** encrypted transport, secrets management, monitoring, backups, signed agent updates.
 6. **Connector SDK:** documented, permission-scoped integrations.
 
+## Cross-platform applications
+
+The shared dashboard is being packaged for Android, iOS, Windows, Linux, and macOS. Build artifacts are produced by the **Build VOICEBRIDGE installers** GitHub Actions workflow. See [cross-platform build instructions](docs/PLATFORM_BUILDS.md) for the exact status and platform signing requirements.
+
 ## Development
 
 ```bash
