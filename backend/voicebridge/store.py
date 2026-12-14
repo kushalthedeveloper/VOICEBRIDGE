@@ -58,6 +58,14 @@ class Store:
                     revoked_at TEXT
                 );
             """)
+            pairing_columns = {
+                row["name"] for row in db.execute("PRAGMA table_info(device_pairings)")
+            }
+            if "created_by_role" not in pairing_columns:
+                db.execute(
+                    "ALTER TABLE device_pairings ADD COLUMN created_by_role "
+                    "TEXT NOT NULL DEFAULT 'principal'"
+                )
 
     def save_preview(self, preview: InstructionPreview) -> None:
         with self._lock, self._connect() as db:
