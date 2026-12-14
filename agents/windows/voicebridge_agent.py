@@ -59,7 +59,9 @@ def collect_printer_status(timeout: float = 8.0) -> list[dict]:
     # Fixed, read-only Windows spooler query. No user-supplied command is executed.
     command = (
         "$ErrorActionPreference='Stop'; "
-        "Get-Printer | Select-Object Name,PrinterStatus,JobCount,Default | ConvertTo-Json -Compress"
+        "$defaults = @(Get-CimInstance Win32_Printer | Where-Object { $_.Default } | Select-Object -ExpandProperty Name); "
+        "Get-Printer | ForEach-Object { $p = $_; $jobs = @(Get-PrintJob -PrinterName $p.Name -ErrorAction SilentlyContinue).Count; "
+        "[pscustomobject]@{Name=$p.Name;PrinterStatus=$p.PrinterStatus;JobCount=$jobs;Default=($defaults -contains $p.Name)} } | ConvertTo-Json -Compress"
     )
     completed = subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
