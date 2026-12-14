@@ -10,13 +10,13 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
-from voicebridge.models import AuditEvent, InstructionPreview, NotificationRecord, TaskRecord
+from voicebridge.models import AuditEvent, InstructionPreview, NotificationPreferences, NotificationRecord, TaskRecord
 
 
 class Store:
     """Versioned SQL store supporting SQLite development and PostgreSQL deployments."""
 
-    SCHEMA_VERSION = 3
+    SCHEMA_VERSION = 4
 
     def __init__(self, database_path: str | None = None) -> None:
         configured_url = "" if database_path is not None else os.getenv("VOICEBRIDGE_DATABASE_URL", "").strip()
@@ -114,6 +114,15 @@ class Store:
                     created_at TEXT NOT NULL,
                     read_at TEXT,
                     payload TEXT NOT NULL
+                )
+            """))
+            db.execute(text("""
+                CREATE TABLE IF NOT EXISTS notification_preferences (
+                    tenant_id TEXT NOT NULL,
+                    recipient_id TEXT NOT NULL,
+                    recipient_role TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    PRIMARY KEY (tenant_id, recipient_id, recipient_role)
                 )
             """))
             db.execute(text("""
@@ -244,6 +253,35 @@ class Store:
         events = [AuditEvent.model_validate_json(row["payload"]) for row in rows]
         events.sort(key=lambda event: event.created_at, reverse=True)
         return events[:limit]
+
+    def get_notification_preferences(
+        self, tenant_id: str, recipient_id: str, recipient_role: str
+    ) -> NotificationPreferences:
+        with self.engine.connect() as db:
+            row = db.execute(
+                text("SELECT payload FROM notification_preferences "
+                     "WHERE tenant_id = :tenant AND recipient_id = :recipient "
+                     "AND recipient_role = :role"),
+                {"tenant": tenant_id, "recipient": recipient_id, "role": recipient_role},
+            ).mappings().first()
+        if row is None:
+            return NotificationPreferences(
+                tenant_id=tenant_id, recipient_id=recipient_id,
+                recipient_role=recipient_role,
+            )
+        return NotificationPreferences.model_validate_json(row["payload"])
+
+    def save_notification_preferences(self, preferences: NotificationPreferences) -> None:
+        with self._lock, self.engine.begin() as db:
+            db.execute(
+                text("INSERT INTO notification_preferences "
+                     "(tenant_id, recipient_id, recipient_role, payload) "
+                     "VALUES (:tenant, :recipient, :role, :payload) "
+                     "ON CONFLICT (tenant_id, recipient_id, recipient_role) "
+                     "DO UPDATE SET payload = excluded.payload"),
+                {"tenant": preferences.tenant_id, "recipient": preferences.recipient_id,
+                 "role": preferences.recipient_role.value, "payload": preferences.model_dump_json()},
+            )
 
     def add_notification(self, notification: NotificationRecord) -> None:
         with self._lock, self.engine.begin() as db:
