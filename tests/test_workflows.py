@@ -90,3 +90,50 @@ def test_resolve_then_approve_creates_assigned_task():
     task = approved.json()["tasks"][0]
     assert task["assignee"] == "teacher-1"
     assert task["due_date_text"] == "2026-12-18"
+
+
+def test_device_pairing_is_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION", raising=False)
+    response = client.post("/v1/devices/pairing-codes", headers=headers())
+    assert response.status_code == 503
+
+
+def test_device_pairing_claim_heartbeat_and_revocation(monkeypatch):
+    monkeypatch.setenv("VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION", "true")
+    monkeypatch.setenv("VOICEBRIDGE_ENV", "development")
+    issued = client.post("/v1/devices/pairing-codes", headers=headers())
+    assert issued.status_code == 200
+    code = issued.json()["pairing_code"]
+    claimed = client.post("/v1/devices/claim", json={
+        "pairing_code": code, "name": "Lab Windows PC", "platform": "windows",
+        "capabilities": ["device.status.read", "battery.status.read"],
+    })
+    assert claimed.status_code == 200
+    payload = claimed.json()
+    token = payload["device_token"]
+    device_id = payload["device"]["device_id"]
+    replay = client.post("/v1/devices/claim", json={
+        "pairing_code": code, "name": "Duplicate PC", "platform": "windows",
+        "capabilities": ["device.status.read"],
+    })
+    assert replay.status_code == 400
+    heartbeat = client.post("/v1/devices/heartbeat",
+        headers={"Authorization": f"Bearer {token}"}, json={"state": "online"})
+    assert heartbeat.status_code == 200
+    assert heartbeat.json()["state"] == "online"
+    revoked = client.delete(f"/v1/devices/{device_id}", headers=headers("admin-1", "admin"))
+    assert revoked.status_code == 200
+    after_revoke = client.post("/v1/devices/heartbeat",
+        headers={"Authorization": f"Bearer {token}"}, json={"state": "online"})
+    assert after_revoke.status_code == 401
+
+
+def test_device_cannot_request_unapproved_capabilities(monkeypatch):
+    monkeypatch.setenv("VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION", "true")
+    issued = client.post("/v1/devices/pairing-codes", headers=headers())
+    assert issued.status_code == 200
+    response = client.post("/v1/devices/claim", json={
+        "pairing_code": issued.json()["pairing_code"], "name": "Untrusted Device",
+        "platform": "windows", "capabilities": ["filesystem.delete"],
+    })
+    assert response.status_code == 400
