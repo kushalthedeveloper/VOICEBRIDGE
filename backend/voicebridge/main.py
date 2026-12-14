@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from voicebridge.models import (Actor, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role)
 from voicebridge.store import Store
 from voicebridge.workflows import WorkflowError, WorkflowService
-from voicebridge.device_gateway import DeviceGateway, DeviceGatewayError
+from voicebridge.device_gateway import DeviceCapabilityError, DeviceGateway, DeviceGatewayError
 from voicebridge.auth import OIDCAuthError, authenticate_oidc
 
 app = FastAPI(
@@ -206,6 +206,8 @@ def device_heartbeat(request: Request, body: DeviceHeartbeatInput,
         raise HTTPException(status_code=401, detail="Device bearer credential is required.")
     try:
         return devices.heartbeat(authorization[7:].strip(), body.state, body.printer_status)
+    except DeviceCapabilityError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 
