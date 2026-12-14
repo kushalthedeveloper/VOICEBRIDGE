@@ -77,6 +77,14 @@ class Store:
                     "TEXT NOT NULL DEFAULT '1970-01-01T00:00:00+00:00'"
                 )
 
+    def check_health(self) -> bool:
+        try:
+            with self._connect() as db:
+                db.execute("SELECT 1").fetchone()
+            return True
+        except sqlite3.Error:
+            return False
+
     def save_preview(self, preview: InstructionPreview) -> None:
         with self._lock, self._connect() as db:
             db.execute(
