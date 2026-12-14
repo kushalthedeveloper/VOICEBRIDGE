@@ -103,6 +103,12 @@ Planned integrations include Windows and Android agents, IPP printers, MQTT over
 5. **Reliable deployment:** encrypted transport, secrets management, monitoring, backups, signed agent updates.
 6. **Connector SDK:** documented, permission-scoped integrations.
 
+## Local device-gateway prototype
+
+The device gateway supports one-time pairing codes (five-minute expiry), one-time credential delivery, hashed credential storage, heartbeat status, capability allowlisting, and administrator revocation. It is a local development prototype only.
+
+To test it locally, set `VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION=true` and keep `VOICEBRIDGE_ENV` unset or set to `development`. The gateway rejects non-loopback requests and is disabled by default. The existing `X-Actor-Id` / `X-Actor-Role` headers are spoofable development identity, so do not expose this mode to a network or use it with real school data. Only read-only status capabilities are currently accepted; no remote commands are implemented.
+
 ## Cross-platform applications
 
 The shared dashboard is being packaged for Android, iOS, Windows, Linux, and macOS. Build artifacts are produced by the **Build VOICEBRIDGE installers** GitHub Actions workflow. See [cross-platform build instructions](docs/PLATFORM_BUILDS.md) for the exact status and platform signing requirements.
