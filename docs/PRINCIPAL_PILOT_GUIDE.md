@@ -133,3 +133,12 @@ Schema version 5 creates the queue table. SQLite-to-PostgreSQL migration copies 
 Users can record or withdraw their own consent separately for email, SMS, WhatsApp, and push through `/v1/notification-channel-consents`. Consent is scoped to tenant, recipient, role, channel, and a fixed task-assignment purpose. Changes are audited. A queue insertion is rejected unless the matching consent is enabled and its recorded timestamp matches the delivery request. The queue claim operation checks consent again immediately before handing work to a future provider adapter; pending deliveries are cancelled after consent withdrawal.
 
 This is consent infrastructure only. There is no provider adapter, dispatch worker, address/phone registration, or external message sending.
+
+
+### Dashboard channel-consent controls and worker boundary
+
+The authenticated dashboard now displays independent consent switches for email, SMS, WhatsApp, and push task-assignment alerts. The API supplies the authenticated tenant ID; users cannot submit consent changes for another user or tenant. Consent changes are audited.
+
+A provider-independent worker entry point is available in `voicebridge.delivery_worker.DeliveryWorker`. It processes at most one queue record per call and requires an explicitly supplied adapter whose `enabled` flag is true. The default adapter is disabled and does not claim queue work. Adapter failures are recorded using exception type only, avoiding accidental persistence of provider response text or secrets. A worker lease must still be current when completion is recorded.
+
+No scheduler, external adapter, provider credentials, or automatic dispatch process is installed. Provider adapters must use the queue idempotency key with the provider where supported and must report provider acceptance accurately; this worker does not independently prove that a recipient received or read a message.
