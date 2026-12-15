@@ -200,6 +200,37 @@ def test_teacher_cannot_read_another_users_notification(monkeypatch):
     assert response.json()["notifications"] == []
 
 
+def test_audit_log_is_available_to_principals_and_admins_only():
+    from voicebridge.main import store
+    from voicebridge.models import AuditEvent, Role
+
+    store.add_audit(AuditEvent(
+        actor_id="principal-audit-test",
+        actor_role=Role.principal,
+        action="test.audit_entry",
+        resource_id="audit-resource-1",
+        details={"source": "automated-test"},
+    ))
+
+    principal_view = client.get("/v1/audit?limit=10", headers=headers())
+    assert principal_view.status_code == 200
+    assert any(
+        event["action"] == "test.audit_entry"
+        and event["resource_id"] == "audit-resource-1"
+        for event in principal_view.json()["events"]
+    )
+
+    admin_view = client.get(
+        "/v1/audit?limit=10", headers=headers("admin-audit-test", "admin")
+    )
+    assert admin_view.status_code == 200
+
+    teacher_view = client.get(
+        "/v1/audit?limit=10", headers=headers("teacher-audit-test", "teacher")
+    )
+    assert teacher_view.status_code == 403
+
+
 def test_device_pairing_is_disabled_by_default(monkeypatch):
     monkeypatch.delenv("VOICEBRIDGE_ENABLE_DEV_DEVICE_REGISTRATION", raising=False)
     response = client.post("/v1/devices/pairing-codes", headers=headers())
