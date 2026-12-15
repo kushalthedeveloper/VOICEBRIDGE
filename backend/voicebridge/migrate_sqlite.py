@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import create_engine, inspect, make_url, text
 from sqlalchemy.engine import Engine
 
+from voicebridge.models import NotificationDelivery
 from voicebridge.store import Store
 
 DATA_TABLES = ("previews", "tasks", "audit", "device_pairings", "devices", "device_credentials", "notifications", "notification_preferences", "notification_deliveries", "notification_channel_consents")
@@ -151,6 +152,22 @@ def migrate_sqlite(
                     if not batch:
                         break
                     target_db.execute(statement, [dict(row) for row in batch])
+
+            # Populate destination-only indexed columns for legacy delivery rows.
+            # The JSON payload remains the canonical record during this additive migration.
+            legacy_delivery_rows = target_db.execute(
+                text("SELECT delivery_id, payload FROM notification_deliveries "
+                     "WHERE tenant_id IS NULL OR recipient_id IS NULL OR recipient_role IS NULL OR updated_at IS NULL")
+            ).mappings().all()
+            for legacy_row in legacy_delivery_rows:
+                delivery = NotificationDelivery.model_validate_json(legacy_row["payload"])
+                target_db.execute(
+                    text("UPDATE notification_deliveries SET tenant_id = :tenant, recipient_id = :recipient, "
+                         "recipient_role = :role, updated_at = :updated WHERE delivery_id = :id"),
+                    {"tenant": delivery.tenant_id, "recipient": delivery.recipient_id,
+                     "role": delivery.recipient_role.value, "updated": delivery.updated_at.isoformat(),
+                     "id": legacy_row["delivery_id"]},
+                )
 
             # Verify all table counts before committing the destination transaction.
             for table in DATA_TABLES:
