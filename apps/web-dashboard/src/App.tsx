@@ -29,6 +29,25 @@ type NotificationPreferences = {
   updated_at: string;
 };
 
+type DeliveryChannel = "email" | "sms" | "whatsapp" | "push";
+type ChannelConsent = {
+  tenant_id: string;
+  recipient_id: string;
+  recipient_role: Role;
+  channel: DeliveryChannel;
+  enabled: boolean;
+  consent_scope: string;
+  consent_granted_at: string | null;
+  updated_at: string;
+};
+
+const channelScopes: Record<DeliveryChannel, string> = {
+  email: "task-assignment-email",
+  sms: "task-assignment-sms",
+  whatsapp: "task-assignment-whatsapp",
+  push: "task-assignment-push"
+};
+
 type Notification = {
   notification_id: string;
   category: string;
@@ -82,6 +101,7 @@ export default function App() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences | null>(null);
+  const [channelConsents, setChannelConsents] = useState<ChannelConsent[]>([]);
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -137,14 +157,16 @@ export default function App() {
   }
 
   async function refreshNotifications() {
-    if (DEMO_MODE || !oidcUser) { setNotifications([]); setNotificationPreferences(null); return; }
+    if (DEMO_MODE || !oidcUser) { setNotifications([]); setNotificationPreferences(null); setChannelConsents([]); return; }
     try {
-      const [inbox, settings] = await Promise.all([
+      const [inbox, settings, consents] = await Promise.all([
         request<{ notifications: Notification[] }>("/v1/notifications"),
-        request<{ preferences: NotificationPreferences }>("/v1/notification-preferences")
+        request<{ preferences: NotificationPreferences }>("/v1/notification-preferences"),
+        request<{ consents: ChannelConsent[] }>("/v1/notification-channel-consents")
       ]);
       setNotifications(inbox.notifications);
       setNotificationPreferences(settings.preferences);
+      setChannelConsents(consents.consents);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load notifications.");
     }
@@ -163,6 +185,38 @@ export default function App() {
       setNotice(enabled ? "Task assignment notifications enabled." : "Task assignment notifications disabled.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update notification preferences.");
+    } finally {
+      setNotificationBusy(false);
+    }
+  }
+
+  async function updateChannelConsent(channel: DeliveryChannel, enabled: boolean) {
+    setNotificationBusy(true);
+    setError("");
+    try {
+      const result = await request<{ consent: ChannelConsent }>(
+        "/v1/notification-channel-consents",
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            tenant_id: channelConsents[0]?.tenant_id || oidcUser?.profile.tenant_id || "",
+            recipient_id: actorId,
+            recipient_role: role,
+            channel,
+            enabled,
+            consent_scope: channelScopes[channel]
+          })
+        }
+      );
+      setChannelConsents(current => [
+        ...current.filter(item => item.channel !== channel),
+        result.consent
+      ]);
+      setNotice(enabled
+        ? channel.toUpperCase() + " task-assignment consent enabled."
+        : channel.toUpperCase() + " task-assignment consent withdrawn.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update channel consent.");
     } finally {
       setNotificationBusy(false);
     }
@@ -577,6 +631,27 @@ export default function App() {
           />
           <span><strong>Task assignment alerts</strong><small>Show an in-app notification when work is assigned to you.</small></span>
         </label>}
+        <div className="channel-consent">
+          <div className="channel-consent-heading">
+            <strong>External notification consent</strong>
+            <small>Each channel is optional and controlled separately. Consent is for task-assignment alerts only.</small>
+          </div>
+          <div className="channel-consent-grid">
+            {(["email", "sms", "whatsapp", "push"] as DeliveryChannel[]).map(channel => {
+              const consent = channelConsents.find(item => item.channel === channel);
+              return <label className="channel-consent-option" key={channel}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(consent?.enabled)}
+                  disabled={notificationBusy}
+                  onChange={event => void updateChannelConsent(channel, event.target.checked)}
+                />
+                <span><strong>{channel.toUpperCase()}</strong><small>{consent?.enabled ? "Consent enabled" : "Off — no permission recorded"}</small></span>
+              </label>;
+            })}
+          </div>
+          <p className="device-help">These controls record or withdraw consent only. No external provider is connected and no messages are sent.</p>
+        </div>
         {notifications.length === 0 ? <div className="empty"><span>✉</span><strong>No notifications</strong><p>Assigned work will appear here after an instruction is approved.</p></div> :
           <div className="notification-list">{notifications.map(item => <article className={`notification ${item.read_at ? "read" : "unread"}`} key={item.notification_id}>
             <div className="notification-copy"><strong>{item.title}</strong><p>{item.message}</p><small>{new Date(item.created_at).toLocaleString()} · {item.delivery_status === "in_app_available" ? "Available in this inbox" : item.delivery_status}</small></div>
