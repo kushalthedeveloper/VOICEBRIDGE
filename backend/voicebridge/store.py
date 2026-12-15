@@ -532,6 +532,42 @@ class Store:
             ).mappings().one()
         return NotificationDelivery.model_validate_json(row["payload"])
 
+    def get_notification_delivery_metrics(
+        self, tenant_id: str, *, recipient_id: str | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Return privacy-safe delivery counts for one tenant or one recipient."""
+        from collections import Counter
+
+        current = now or datetime.now(timezone.utc)
+        with self.engine.connect() as db:
+            rows = db.execute(
+                text("SELECT payload FROM notification_deliveries")
+            ).mappings().all()
+        deliveries = [
+            NotificationDelivery.model_validate_json(row["payload"])
+            for row in rows
+        ]
+        scoped = [
+            item for item in deliveries
+            if item.tenant_id == tenant_id
+            and (recipient_id is None or item.recipient_id == recipient_id)
+        ]
+        counts = Counter(item.state.value for item in scoped)
+        due_now = sum(
+            1 for item in scoped
+            if item.state in (DeliveryState.queued, DeliveryState.retrying)
+            and item.next_attempt_at <= current
+        )
+        last_updated = max((item.updated_at for item in scoped), default=None)
+        return {
+            "counts": {state.value: counts.get(state.value, 0) for state in DeliveryState},
+            "due_now": due_now,
+            "last_updated_at": last_updated.isoformat() if last_updated else None,
+            "scope": "recipient" if recipient_id is not None else "tenant",
+            "provider_connected": False,
+        }
+
     def claim_notification_delivery(
         self, now: datetime, lease_seconds: int = 60
     ) -> NotificationDelivery | None:
