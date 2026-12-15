@@ -1,4 +1,7 @@
 import sqlite3
+from datetime import datetime, timedelta, timezone
+
+from voicebridge.models import DeliveryChannel, DeliveryState, NotificationDelivery, Role
 
 from voicebridge.store import Store
 
@@ -55,3 +58,106 @@ def test_store_initialization_is_idempotent(tmp_path):
 
     assert first.check_health() is True
     assert second.check_health() is True
+
+
+
+def test_notification_delivery_queue_requires_prior_consent_and_is_idempotent(tmp_path):
+    store = Store(str(tmp_path / "delivery.sqlite3"))
+    now = datetime.now(timezone.utc)
+    delivery = NotificationDelivery(
+        tenant_id="school-1",
+        recipient_id="teacher-1",
+        recipient_role=Role.teacher,
+        channel=DeliveryChannel.email,
+        idempotency_key="task-assigned:task-1:email",
+        consent_scope="task-assignment-email",
+        consent_recorded_at=now - timedelta(minutes=1),
+        created_at=now,
+        next_attempt_at=now,
+    )
+    stored = store.enqueue_notification_delivery(delivery)
+    duplicate = store.enqueue_notification_delivery(delivery.model_copy(update={
+        "delivery_id": "different-id",
+    }))
+    assert duplicate.delivery_id == stored.delivery_id
+    assert duplicate.state == DeliveryState.queued
+
+    invalid = delivery.model_copy(update={
+        "idempotency_key": "future-consent",
+        "consent_recorded_at": now + timedelta(seconds=1),
+    })
+    try:
+        store.enqueue_notification_delivery(invalid)
+        assert False, "Future consent must not authorize an earlier queue entry."
+    except ValueError:
+        pass
+
+
+def test_notification_delivery_queue_claim_retry_and_terminal_failure(tmp_path):
+    store = Store(str(tmp_path / "delivery-retry.sqlite3"))
+    now = datetime.now(timezone.utc)
+    delivery = NotificationDelivery(
+        tenant_id="school-1",
+        recipient_id="teacher-1",
+        recipient_role=Role.teacher,
+        channel=DeliveryChannel.sms,
+        idempotency_key="task-assigned:task-2:sms",
+        consent_scope="task-assignment-sms",
+        consent_recorded_at=now - timedelta(minutes=1),
+        created_at=now,
+        next_attempt_at=now,
+        max_attempts=2,
+    )
+    store.enqueue_notification_delivery(delivery)
+
+    first_claim = store.claim_notification_delivery(now, lease_seconds=30)
+    assert first_claim is not None
+    assert first_claim.state == DeliveryState.sending
+    assert first_claim.attempt_count == 1
+    assert store.claim_notification_delivery(now, lease_seconds=30) is None
+
+    retry = store.finish_notification_delivery(
+        first_claim.delivery_id, success=False, now=now, error="Temporary provider error"
+    )
+    assert retry is not None
+    assert retry.state == DeliveryState.retrying
+    assert retry.next_attempt_at == now + timedelta(seconds=60)
+    assert retry.last_error == "Temporary provider error"
+
+    second_claim = store.claim_notification_delivery(
+        retry.next_attempt_at, lease_seconds=30
+    )
+    assert second_claim is not None
+    assert second_claim.attempt_count == 2
+    failed = store.finish_notification_delivery(
+        second_claim.delivery_id, success=False,
+        now=retry.next_attempt_at, error="Provider unavailable"
+    )
+    assert failed is not None
+    assert failed.state == DeliveryState.failed
+    assert store.claim_notification_delivery(
+        retry.next_attempt_at + timedelta(days=1)
+    ) is None
+
+
+def test_notification_delivery_expired_lease_can_be_reclaimed(tmp_path):
+    store = Store(str(tmp_path / "delivery-lease.sqlite3"))
+    now = datetime.now(timezone.utc)
+    delivery = NotificationDelivery(
+        tenant_id="school-1",
+        recipient_id="teacher-2",
+        recipient_role=Role.teacher,
+        channel=DeliveryChannel.push,
+        idempotency_key="task-assigned:task-3:push",
+        consent_scope="task-assignment-push",
+        consent_recorded_at=now - timedelta(minutes=1),
+        created_at=now,
+        next_attempt_at=now,
+    )
+    store.enqueue_notification_delivery(delivery)
+    first = store.claim_notification_delivery(now, lease_seconds=10)
+    assert first is not None
+    reclaimed = store.claim_notification_delivery(now + timedelta(seconds=11), lease_seconds=10)
+    assert reclaimed is not None
+    assert reclaimed.delivery_id == first.delivery_id
+    assert reclaimed.attempt_count == 2
