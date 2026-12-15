@@ -108,6 +108,41 @@ class NotificationRecord(BaseModel):
     read_at: datetime | None = None
 
 
+class DeliveryChannel(str, Enum):
+    email = "email"
+    sms = "sms"
+    whatsapp = "whatsapp"
+    push = "push"
+
+
+class DeliveryState(str, Enum):
+    queued = "queued"
+    sending = "sending"
+    retrying = "retrying"
+    delivered = "delivered"
+    failed = "failed"
+    cancelled = "cancelled"
+
+
+class NotificationDelivery(BaseModel):
+    delivery_id: str = Field(default_factory=new_id)
+    tenant_id: str = Field(min_length=1, max_length=120)
+    recipient_id: str = Field(min_length=1, max_length=120)
+    recipient_role: Role
+    channel: DeliveryChannel
+    state: DeliveryState = DeliveryState.queued
+    attempt_count: int = Field(default=0, ge=0, le=20)
+    max_attempts: int = Field(default=5, ge=1, le=20)
+    next_attempt_at: datetime = Field(default_factory=utc_now)
+    lease_until: datetime | None = None
+    last_error: str | None = Field(default=None, max_length=500)
+    idempotency_key: str = Field(min_length=1, max_length=160)
+    consent_scope: str = Field(min_length=1, max_length=120)
+    consent_recorded_at: datetime
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
 class DeviceState(str, Enum):
     online = "online"
     idle = "idle"
