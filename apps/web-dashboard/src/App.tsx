@@ -96,9 +96,10 @@ type VoiceRecognition = {
 type VoiceRecognitionConstructor = new () => VoiceRecognition;
 
 const API = import.meta.env.VITE_API_URL || (Capacitor.isNativePlatform() ? "" : "http://127.0.0.1:8000");
-const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
+const DEFAULT_DEMO_MODE = import.meta.env.VITE_demoMode === "true";
 
 export default function App() {
+  const [demoMode, setDemoMode] = useState(DEFAULT_demoMode);
   const [role, setRole] = useState<Role>("principal");
   const [actorId, setActorId] = useState("principal-demo");
   const [instruction, setInstruction] = useState("");
@@ -124,7 +125,7 @@ export default function App() {
   const [deviceBusy, setDeviceBusy] = useState(false);
   const [deviceNotice, setDeviceNotice] = useState("");
   const [oidcUser, setOidcUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(DEMO_MODE);
+  const [authReady, setAuthReady] = useState(demoMode);
   const [mobilePairCode, setMobilePairCode] = useState("");
   const [mobilePaired, setMobilePaired] = useState(false);
   const [mobileBusy, setMobileBusy] = useState(false);
@@ -133,7 +134,7 @@ export default function App() {
 
   const headers = useMemo<Record<string, string>>(() => {
     const result: Record<string, string> = { "Content-Type": "application/json" };
-    if (DEMO_MODE) {
+    if (demoMode) {
       result["X-Actor-Id"] = actorId;
       result["X-Actor-Role"] = role;
     } else if (oidcUser?.access_token) {
@@ -157,7 +158,7 @@ export default function App() {
   }
 
   async function refreshTasks() {
-    if (DEMO_MODE) { setTasks([]); return; }
+    if (demoMode) { setTasks([]); return; }
     try {
       const result = await request<{ tasks: Task[] }>("/v1/tasks");
       setTasks(result.tasks);
@@ -167,7 +168,7 @@ export default function App() {
   }
 
   async function refreshNotifications() {
-    if (DEMO_MODE || !oidcUser) { setNotifications([]); setNotificationPreferences(null); setChannelConsents([]); return; }
+    if (demoMode || !oidcUser) { setNotifications([]); setNotificationPreferences(null); setChannelConsents([]); return; }
     try {
       const [inbox, settings, consents, deliveryStatus] = await Promise.all([
         request<{ notifications: Notification[] }>("/v1/notifications"),
@@ -253,10 +254,10 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!DEMO_MODE && !oidcUser) return;
+    if (!demoMode && !oidcUser) return;
     void refreshTasks();
     void refreshNotifications();
-  }, [role, actorId, oidcUser?.access_token]);
+  }, [role, actorId, oidcUser?.access_token, demoMode]);
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
@@ -265,7 +266,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (DEMO_MODE) { setAuthReady(true); return; }
+    if (demoMode) { setAuthReady(true); return; }
     if (!authManager) { setAuthReady(true); return; }
     let active = true;
     void (async () => {
@@ -301,7 +302,7 @@ export default function App() {
 
   async function createPreview() {
     setBusy(true); setError(""); setNotice(""); setPreview(null);
-    if (DEMO_MODE) {
+    if (demoMode) {
       const lower = instruction.toLowerCase();
       const clarifications = lower.match(/print|send|share|email|notify/) ? ["Confirm the exact recipients and destination before distribution.", "Confirm the responsible person and deadline if either is required."] : ["Confirm the responsible person and deadline if either is required."];
       const result: Preview = { preview_id: crypto.randomUUID(), original_text: instruction.trim(), clarification_needed: clarifications, tasks: [{ task_id: crypto.randomUUID(), title: lower.match(/print|send|share|email|notify/) ? "Review and carry out requested distribution" : "Review and complete instruction", description: instruction.trim(), requires_external_action: Boolean(lower.match(/print|send|share|email|notify/)) }] };
@@ -326,7 +327,7 @@ export default function App() {
   async function approvePreview() {
     if (!preview) return;
     setBusy(true); setError(""); setNotice("");
-    if (DEMO_MODE) {
+    if (demoMode) {
       const task: Task = { task_id: preview.tasks[0].task_id, title: preview.tasks[0].title, description: preview.tasks[0].description, assignee: assignee || null, due_date_text: deadline || null, status: "pending" };
       setTasks(current => [task, ...current]);
       setPreview(null); setInstruction(""); setBusy(false);
@@ -353,8 +354,8 @@ export default function App() {
   }
 
   async function refreshDevices() {
-    if (!DEMO_MODE && !oidcUser) return;
-    if (DEMO_MODE) {
+    if (!demoMode && !oidcUser) return;
+    if (demoMode) {
       setDeviceNotice("Device registry is not connected in the public demo.");
       return;
     }
@@ -372,7 +373,7 @@ export default function App() {
   }
 
   async function issueDevicePairingCode() {
-    if (DEMO_MODE) return;
+    if (demoMode) return;
     setDeviceBusy(true);
     setError("");
     setPairingCode("");
@@ -390,7 +391,7 @@ export default function App() {
   }
 
   async function revokeDevice(deviceId: string) {
-    if (DEMO_MODE || role !== "admin") return;
+    if (demoMode || role !== "admin") return;
     setDeviceBusy(true);
     setError("");
     try {
@@ -436,7 +437,7 @@ export default function App() {
 
   async function completeTask(taskId: string) {
     setBusy(true); setError("");
-    if (DEMO_MODE) {
+    if (demoMode) {
       setTasks(current => current.map(task => task.task_id === taskId ? { ...task, status: "completed" } : task));
       setBusy(false); setNotice("Demo task marked complete in this browser session.");
       return;
@@ -452,7 +453,7 @@ export default function App() {
 
   async function changeTaskStatus(taskId: string, status: Task["status"]) {
     setBusy(true); setError(""); setNotice("");
-    if (DEMO_MODE) {
+    if (demoMode) {
       setTasks(current => current.map(task => task.task_id === taskId ? { ...task, status } : task));
       setBusy(false);
       setNotice(`Demo task status changed to ${status.replace("_", " ")}.`);
@@ -575,13 +576,27 @@ export default function App() {
       void SpeechRecognition.stop().catch(() => undefined);
     }
   }, []);
-  if (!DEMO_MODE && !oidcConfigured) {
-    return <main className="shell auth-shell"><section className="panel auth-panel"><p className="eyebrow">SECURE ACCESS REQUIRED</p><h1>VOICEBRIDGE</h1><p>Production sign-in is not configured. The application will not use spoofable development identity headers.</p><p>Configure VITE_OIDC_AUTHORITY, VITE_OIDC_CLIENT_ID and the registered redirect URI before enabling real school accounts.</p></section></main>;
+  if (!demoMode && !oidcConfigured) {
+    return <main className="shell auth-shell"><section className="panel auth-panel">
+      <p className="eyebrow">SECURE ACCESS REQUIRED</p>
+      <h1>VOICEBRIDGE</h1>
+      <p>Production sign-in is not configured. The application will not use spoofable development identity headers.</p>
+      <p>Real school sign-in requires an OIDC identity provider, a public dashboard client ID, the API issuer/audience/JWKS configuration, and the exact registered callback URL. Never put a client secret in this desktop/browser application.</p>
+      <div className="auth-setup">
+        <strong>Deployment configuration still required</strong>
+        <code>VITE_OIDC_AUTHORITY</code>
+        <code>VITE_OIDC_CLIENT_ID</code>
+        <code>VITE_API_URL</code>
+        <p>For the API, configure <code>VOICEBRIDGE_AUTH_MODE=oidc</code>, issuer, audience, JWKS URL, tenant ID, HTTPS and the dashboard CORS allowlist.</p>
+      </div>
+      <button onClick={() => { setDemoMode(true); setError(""); setNotice("Safe demo opened. Changes are temporary and stay in this app session; no school account, API, or device is connected."); }}>Open safe demo <b>→</b></button>
+      <p className="auth-error">Safe demo uses sample data only. It does not authenticate users, contact the API, send notifications, or control devices.</p>
+    </section></main>;
   }
-  if (!DEMO_MODE && !authReady) {
+  if (!demoMode && !authReady) {
     return <main className="shell auth-shell"><section className="panel auth-panel"><p className="eyebrow">VOICEBRIDGE</p><h2>Checking secure sign-in…</h2></section></main>;
   }
-  if (!DEMO_MODE && !oidcUser) {
+  if (!demoMode && !oidcUser) {
     return <main className="shell auth-shell"><section className="panel auth-panel"><p className="eyebrow">SCHOOL OPERATIONS</p><h1>VOICEBRIDGE</h1><p>Sign in with your school identity provider. Access is controlled by your assigned role.</p><button onClick={() => void authManager?.signinRedirect()}>Sign in securely <b>→</b></button>{error && <p className="auth-error">{error}</p>}</section></main>;
   }
 
@@ -589,10 +604,10 @@ export default function App() {
     <main className="shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">V</span><div><strong>VOICEBRIDGE</strong><small>CONTROL CENTER</small></div></div>
-        <div className="connection"><i /> {DEMO_MODE ? "Interactive demo" : "Authenticated"} {!DEMO_MODE && <button className="signout" onClick={() => void authManager?.signoutRedirect()}>Sign out</button>}</div>
+        <div className="connection"><i /> {demoMode ? "Safe sample demo" : "Authenticated"} {demoMode && <button className="signout" onClick={() => { setDemoMode(false); setTasks([]); setPreview(null); setNotice(""); }}>Exit demo</button>} {!demoMode && <button className="signout" onClick={() => void authManager?.signoutRedirect()}>Sign out</button>}</div>
       </header>
 
-      {DEMO_MODE && <div className="demo-banner">PUBLIC DEMO · Sample data stays in this browser session. No real school accounts, notifications, or device actions are connected.</div>}
+      {demoMode && <div className="demo-banner">PUBLIC DEMO · Sample data stays in this browser session. No real school accounts, notifications, or device actions are connected.</div>}
 
       <section className="hero">
         <div>
@@ -603,13 +618,13 @@ export default function App() {
         <div className="hero-stat"><span>01</span><small>WORKFLOW ENGINE<br />ACTIVE PROTOTYPE</small></div>
       </section>
 
-      {DEMO_MODE && <section className="identity panel">
+      {demoMode && <section className="identity panel">
         <div><label htmlFor="actor">DEVELOPMENT IDENTITY</label><input id="actor" value={actorId} onChange={e => setActorId(e.target.value)} /></div>
         <div><label htmlFor="role">ROLE</label><select id="role" value={role} onChange={e => { setRole(e.target.value as Role); setActorId(e.target.value === "teacher" ? "teacher-demo" : "principal-demo"); }}><option value="principal">Principal</option><option value="teacher">Teacher</option><option value="admin">Admin</option></select></div>
         <p>Demo headers only — not production authentication.</p>
       </section>}
 
-      {!DEMO_MODE && Capacitor.isNativePlatform() && <section className="panel device-panel">
+      {!demoMode && Capacitor.isNativePlatform() && <section className="panel device-panel">
         <div className="section-heading"><div><p className="eyebrow">THIS PHONE</p><h2>Secure device pairing</h2></div><span className="step">{mobilePaired ? "PAIRED" : "NOT PAIRED"}</span></div>
         {!mobilePaired && <><p className="device-help">Enter the one-time code generated by a school administrator. The code expires after five minutes and can only be used once.</p><input aria-label="One-time pairing code" value={mobilePairCode} onChange={e => setMobilePairCode(e.target.value)} placeholder="Paste one-time pairing code" /><button disabled={mobileBusy || mobilePairCode.trim().length < 20} onClick={pairThisPhone}>Pair this phone</button></>}
         {mobilePaired && <button disabled={mobileBusy} onClick={sendPhoneHeartbeat}>Send status heartbeat</button>}
@@ -652,7 +667,7 @@ export default function App() {
         {tasks.length === 0 ? <div className="empty"><span>✓</span><strong>No tasks yet</strong><p>Approved instructions will appear here.</p></div> : <div className="task-list">{tasks.map(task => <article className="task" key={task.task_id}><div className="task-icon">✓</div><div className="task-copy"><strong>{task.title}</strong><p>{task.description}</p><small>{task.assignee ? `Assigned: ${task.assignee}` : "Unassigned"}{task.due_date_text ? ` · Due: ${task.due_date_text}` : ""}</small></div><span className={`status ${task.status}`}>{task.status.replace("_", " ")}</span>{task.status !== "completed" && <div className="task-actions">{task.status === "pending" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "in_progress")}>Start</button>}{task.status === "blocked" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "in_progress")}>Resume</button>}{task.status !== "blocked" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "blocked")}>Block</button>}<button className="complete" disabled={busy} onClick={() => completeTask(task.task_id)}>Complete</button></div>}</article>)}</div>}
       </section>
 
-      {!DEMO_MODE && <section className="panel notification-panel">
+      {!demoMode && <section className="panel notification-panel">
         <div className="section-heading">
           <div><p className="eyebrow">PERSONAL INBOX</p><h2>Notifications</h2></div>
           <button className="refresh" disabled={notificationBusy} onClick={refreshNotifications}>↻ Refresh</button>
@@ -709,11 +724,11 @@ export default function App() {
         <div className="section-heading">
           <div><p className="eyebrow">DEVICE GATEWAY</p><h2>Paired devices</h2></div>
           <div className="device-actions">
-            <button className="secondary" disabled={DEMO_MODE || deviceBusy} onClick={refreshDevices}>Refresh</button>
-            <button disabled={DEMO_MODE || deviceBusy} onClick={issueDevicePairingCode}>Generate pairing code</button>
+            <button className="secondary" disabled={demoMode || deviceBusy} onClick={refreshDevices}>Refresh</button>
+            <button disabled={demoMode || deviceBusy} onClick={issueDevicePairingCode}>Generate pairing code</button>
           </div>
         </div>
-        {DEMO_MODE ? <p className="device-help">The public demo does not connect to real devices. Pairing is available only through a locally configured API or an OIDC-protected HTTPS deployment.</p> : <>
+        {demoMode ? <p className="device-help">The public demo does not connect to real devices. Pairing is available only through a locally configured API or an OIDC-protected HTTPS deployment.</p> : <>
           {pairingCode && <div className="pairing-code"><small>ONE-TIME PAIRING CODE · EXPIRES IN 5 MINUTES</small><strong>{pairingCode}</strong><p>Claim this code from the device you are pairing. It can be used once.</p></div>}
           {deviceNotice && <p className="device-help">{deviceNotice}</p>}
           {devices.length === 0 ? <div className="empty"><span>⌁</span><strong>No paired devices loaded</strong><p>Generate a pairing code, then refresh after a device claims it.</p></div> : <div className="device-list">{devices.map(device => <article className="device" key={device.device_id}>
