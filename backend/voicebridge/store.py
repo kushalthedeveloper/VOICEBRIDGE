@@ -553,13 +553,3 @@ class Store:
             )
             return delivery
 
-    def list_notification_deliveries(self, tenant_id: str, recipient_id: str) -> list[NotificationDelivery]:
-        with self.engine.connect() as db:
-            rows = db.execute(
-                text("SELECT payload FROM notification_deliveries "
-                     "WHERE json_extract(payload, '$.tenant_id') = :tenant "
-                     "AND json_extract(payload, '$.recipient_id') = :recipient "
-                     "ORDER BY created_at DESC"),
-                {"tenant": tenant_id, "recipient": recipient_id},
-            ).mappings().all()
-        return [NotificationDelivery.model_validate_json(row["payload"]) for row in rows]
