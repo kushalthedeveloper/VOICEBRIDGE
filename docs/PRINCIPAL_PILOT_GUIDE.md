@@ -126,3 +126,10 @@ The backend now has a versioned, durable queue record for future email, SMS, Wha
 The queue supports safe idempotent enqueue, single-worker claims with expiring leases, exponential retry delays, and terminal failure after the configured attempt limit. It is an infrastructure foundation only: **no worker or external provider is enabled, and no messages are sent**. An integration must independently verify current channel-specific consent and provider configuration before dispatch. The in-app inbox remains separate and is not represented as an external delivery.
 
 Schema version 5 creates the queue table. SQLite-to-PostgreSQL migration copies queue records when present and treats the table as optional for older source databases.
+
+
+### Channel-specific consent controls
+
+Users can record or withdraw their own consent separately for email, SMS, WhatsApp, and push through `/v1/notification-channel-consents`. Consent is scoped to tenant, recipient, role, channel, and a fixed task-assignment purpose. Changes are audited. A queue insertion is rejected unless the matching consent is enabled and its recorded timestamp matches the delivery request. The queue claim operation checks consent again immediately before handing work to a future provider adapter; pending deliveries are cancelled after consent withdrawal.
+
+This is consent infrastructure only. There is no provider adapter, dispatch worker, address/phone registration, or external message sending.
