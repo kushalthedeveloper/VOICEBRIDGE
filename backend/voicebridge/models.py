@@ -124,6 +124,17 @@ class DeliveryState(str, Enum):
     cancelled = "cancelled"
 
 
+class NotificationChannelConsent(BaseModel):
+    tenant_id: str = Field(min_length=1, max_length=120)
+    recipient_id: str = Field(min_length=1, max_length=120)
+    recipient_role: Role
+    channel: DeliveryChannel
+    enabled: bool = False
+    consent_scope: str = Field(min_length=1, max_length=120)
+    consent_granted_at: datetime | None = None
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
 class NotificationDelivery(BaseModel):
     delivery_id: str = Field(default_factory=new_id)
     tenant_id: str = Field(min_length=1, max_length=120)
