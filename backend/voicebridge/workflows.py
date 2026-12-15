@@ -144,7 +144,7 @@ class WorkflowService:
                     {"created_task_ids": [task.task_id for task in tasks]})
         return tasks
 
-    def complete_task(self, actor: Actor, task_id: str) -> TaskRecord:
+    def update_task_status(self, actor: Actor, task_id: str, status: TaskStatus) -> TaskRecord:
         task = self.store.get_task(task_id)
         if task is None:
             raise LookupError("Task not found.")
@@ -152,11 +152,27 @@ class WorkflowService:
             raise PermissionError("Teachers can update only tasks assigned to them.")
         if actor.role not in (Role.teacher, Role.principal, Role.admin):
             raise PermissionError("This role cannot update tasks.")
-        if task.status == TaskStatus.completed:
+
+        allowed = {
+            TaskStatus.pending: {TaskStatus.in_progress, TaskStatus.blocked, TaskStatus.completed},
+            TaskStatus.in_progress: {TaskStatus.pending, TaskStatus.blocked, TaskStatus.completed},
+            TaskStatus.blocked: {TaskStatus.pending, TaskStatus.in_progress, TaskStatus.completed},
+            TaskStatus.completed: set(),
+        }
+        if status == task.status:
             return task
-        task.status = TaskStatus.completed
+        if status not in allowed[task.status]:
+            raise WorkflowError(f"Task cannot move from {task.status.value} to {status.value}.")
+
+        previous = task.status
+        task.status = status
         task.updated_at = datetime.now(timezone.utc)
         self.store.update_task(task)
-        self._audit(actor, "task.marked_completed", task_id,
-                    {"verification": "manual_user_attestation"})
+        details = {"from": previous.value, "to": status.value}
+        if status == TaskStatus.completed:
+            details["verification"] = "manual_user_attestation"
+        self._audit(actor, "task.status_changed", task_id, details)
         return task
+
+    def complete_task(self, actor: Actor, task_id: str) -> TaskRecord:
+        return self.update_task_status(actor, task_id, TaskStatus.completed)
