@@ -31,14 +31,7 @@ def validate_api_url(api_url: str) -> str:
 
 
 def normalize_printer_status(printer_output: str, jobs_output: str, default_output: str = "") -> list[dict]:
-    jobs_by_printer: dict[str, int] = {}
-    for line in jobs_output.splitlines():
-        parts = line.split()
-        if not parts:
-            continue
-        printer = parts[0].split("-", 1)[0]
-        jobs_by_printer[printer] = jobs_by_printer.get(printer, 0) + 1
-
+    jobs = [line.strip() for line in jobs_output.splitlines() if line.strip()]
     default_match = re.search(r"system default destination:\s*(\S+)", default_output, re.IGNORECASE)
     default_printer = default_match.group(1) if default_match else None
     result = []
@@ -47,6 +40,7 @@ def normalize_printer_status(printer_output: str, jobs_output: str, default_outp
         if not match:
             continue
         name, status_text = match.groups()
+        job_count = sum(1 for job in jobs if job.startswith(f"{name}-"))
         status = "disabled" if "disabled" in status_text.lower() else (
             "idle" if "idle" in status_text.lower() else (
                 "printing" if "printing" in status_text.lower() else "unknown"
@@ -55,7 +49,7 @@ def normalize_printer_status(printer_output: str, jobs_output: str, default_outp
         result.append({
             "printer_name": name[:120],
             "status": status,
-            "jobs_waiting": max(0, min(10000, jobs_by_printer.get(name, 0))),
+            "jobs_waiting": max(0, min(10000, job_count)),
             "is_default": name == default_printer,
         })
         if len(result) >= 20:
