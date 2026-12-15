@@ -1,4 +1,6 @@
 import sqlite3
+
+from sqlalchemy import text
 from datetime import datetime, timedelta, timezone
 
 from voicebridge.models import DeliveryChannel, DeliveryState, NotificationDelivery, Role
@@ -165,3 +167,33 @@ def test_notification_delivery_expired_lease_can_be_reclaimed(tmp_path):
         first.delivery_id, lease_token=first.lease_token, success=True,
         now=now + timedelta(seconds=12)
     ) is None  # An expired worker cannot finish a newer worker's lease.
+
+
+
+def test_final_expired_delivery_lease_becomes_failed(tmp_path):
+    store = Store(str(tmp_path / "delivery-final-lease.sqlite3"))
+    now = datetime.now(timezone.utc)
+    delivery = NotificationDelivery(
+        tenant_id="school-1",
+        recipient_id="teacher-3",
+        recipient_role=Role.teacher,
+        channel=DeliveryChannel.email,
+        idempotency_key="task-assigned:task-4:email",
+        consent_scope="task-assignment-email",
+        consent_recorded_at=now - timedelta(minutes=1),
+        created_at=now,
+        next_attempt_at=now,
+        max_attempts=1,
+    )
+    store.enqueue_notification_delivery(delivery)
+    claim = store.claim_notification_delivery(now, lease_seconds=5)
+    assert claim is not None
+    assert store.claim_notification_delivery(now + timedelta(seconds=6)) is None
+    with store.engine.connect() as db:
+        row = db.execute(
+            text("SELECT payload FROM notification_deliveries WHERE delivery_id = :id"),
+            {"id": claim.delivery_id},
+        ).mappings().one()
+    final = NotificationDelivery.model_validate_json(row["payload"])
+    assert final.state == DeliveryState.failed
+    assert final.lease_token is None
