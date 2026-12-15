@@ -117,7 +117,7 @@ def test_notification_delivery_queue_claim_retry_and_terminal_failure(tmp_path):
     assert store.claim_notification_delivery(now, lease_seconds=30) is None
 
     retry = store.finish_notification_delivery(
-        first_claim.delivery_id, success=False, now=now, error="Temporary provider error"
+        first_claim.delivery_id, lease_token=first_claim.lease_token, success=False, now=now, error="Temporary provider error"
     )
     assert retry is not None
     assert retry.state == DeliveryState.retrying
@@ -130,7 +130,7 @@ def test_notification_delivery_queue_claim_retry_and_terminal_failure(tmp_path):
     assert second_claim is not None
     assert second_claim.attempt_count == 2
     failed = store.finish_notification_delivery(
-        second_claim.delivery_id, success=False,
+        second_claim.delivery_id, lease_token=second_claim.lease_token, success=False,
         now=retry.next_attempt_at, error="Provider unavailable"
     )
     assert failed is not None
@@ -161,3 +161,7 @@ def test_notification_delivery_expired_lease_can_be_reclaimed(tmp_path):
     assert reclaimed is not None
     assert reclaimed.delivery_id == first.delivery_id
     assert reclaimed.attempt_count == 2
+    assert store.finish_notification_delivery(
+        first.delivery_id, lease_token=first.lease_token, success=True,
+        now=now + timedelta(seconds=12)
+    ) is None  # An expired worker cannot finish a newer worker's lease.
