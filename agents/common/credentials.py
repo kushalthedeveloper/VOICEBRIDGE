@@ -14,7 +14,13 @@ class CredentialStoreError(RuntimeError):
 
 
 def _trusted_backend(keyring_module: Any) -> Any:
-    backend = keyring_module.get_keyring()
+    try:
+        backend = keyring_module.get_keyring()
+        priority = float(backend.priority)
+    except Exception as exc:
+        raise CredentialStoreError(
+            "The operating-system credential store is unavailable or locked."
+        ) from exc
     module = type(backend).__module__.lower()
     system = platform.system().lower()
     allowed = {
@@ -27,11 +33,8 @@ def _trusted_backend(keyring_module: Any) -> Any:
             "A supported OS credential store is unavailable. Configure Windows Credential Manager, "
             "macOS Keychain, or Linux Secret Service before storing a device token."
         )
-    try:
-        if float(backend.priority) <= 0:
-            raise CredentialStoreError("The selected OS credential store is unavailable.")
-    except (AttributeError, TypeError, ValueError) as exc:
-        raise CredentialStoreError("The selected OS credential store could not be verified.") from exc
+    if priority <= 0:
+        raise CredentialStoreError("The selected OS credential store is unavailable.")
     return backend
 
 
@@ -73,8 +76,8 @@ def clear_device_token() -> None:
     try:
         keyring.delete_password(SERVICE_NAME, TOKEN_USERNAME)
     except Exception as exc:
-        # keyring raises when the entry does not exist; clearing is idempotent.
-        if type(exc).__name__ not in {"PasswordDeleteError", "KeyringError"}:
+        # Only treat the documented missing-entry error as an already-cleared token.
+        if type(exc).__name__ != "PasswordDeleteError":
             raise CredentialStoreError("The operating-system credential store could not clear the token.") from exc
 
 
