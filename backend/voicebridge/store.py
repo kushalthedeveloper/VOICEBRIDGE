@@ -571,10 +571,42 @@ class Store:
             row = None
             for candidate in candidates:
                 candidate_delivery = NotificationDelivery.model_validate_json(candidate["payload"])
-                if (candidate_delivery.state == DeliveryState.sending
-                        or candidate_delivery.attempt_count < candidate_delivery.max_attempts):
-                    row = candidate
-                    break
+                if (candidate_delivery.state != DeliveryState.sending
+                        and candidate_delivery.attempt_count >= candidate_delivery.max_attempts):
+                    continue
+                consent_row = db.execute(
+                    text("SELECT payload FROM notification_channel_consents "
+                         "WHERE tenant_id = :tenant AND recipient_id = :recipient "
+                         "AND recipient_role = :role AND channel = :channel"),
+                    {"tenant": candidate_delivery.tenant_id,
+                     "recipient": candidate_delivery.recipient_id,
+                     "role": candidate_delivery.recipient_role.value,
+                     "channel": candidate_delivery.channel.value},
+                ).mappings().first()
+                if consent_row is None:
+                    consent_valid = False
+                else:
+                    current_consent = NotificationChannelConsent.model_validate_json(consent_row["payload"])
+                    consent_valid = (
+                        current_consent.enabled
+                        and current_consent.consent_scope == candidate_delivery.consent_scope
+                        and current_consent.consent_granted_at == candidate_delivery.consent_recorded_at
+                    )
+                if not consent_valid:
+                    candidate_delivery.state = DeliveryState.cancelled
+                    candidate_delivery.lease_until = None
+                    candidate_delivery.lease_token = None
+                    candidate_delivery.last_error = "Channel consent was withdrawn before dispatch."
+                    candidate_delivery.updated_at = now
+                    db.execute(
+                        text("UPDATE notification_deliveries SET state = 'cancelled', lease_until = NULL, payload = :payload "
+                             "WHERE delivery_id = :id AND payload = :old_payload"),
+                        {"payload": candidate_delivery.model_dump_json(),
+                         "id": candidate_delivery.delivery_id, "old_payload": candidate["payload"]},
+                    )
+                    continue
+                row = candidate
+                break
             if row is None:
                 return None
             delivery = NotificationDelivery.model_validate_json(row["payload"])
