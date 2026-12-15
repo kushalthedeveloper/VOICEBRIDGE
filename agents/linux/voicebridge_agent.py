@@ -11,8 +11,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common.credentials import (
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from agents.common.credentials import (
     CredentialStoreError, clear_device_token, load_device_token,
     prompt_and_store_device_token,
 )
