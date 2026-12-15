@@ -135,6 +135,7 @@ class NotificationDelivery(BaseModel):
     max_attempts: int = Field(default=5, ge=1, le=20)
     next_attempt_at: datetime = Field(default_factory=utc_now)
     lease_until: datetime | None = None
+    lease_token: str | None = Field(default=None, max_length=120)
     last_error: str | None = Field(default=None, max_length=500)
     idempotency_key: str = Field(min_length=1, max_length=160)
     consent_scope: str = Field(min_length=1, max_length=120)
