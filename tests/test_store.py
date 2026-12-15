@@ -3,7 +3,7 @@ import sqlite3
 from sqlalchemy import text
 from datetime import datetime, timedelta, timezone
 
-from voicebridge.models import DeliveryChannel, DeliveryState, NotificationDelivery, Role
+from voicebridge.models import (DeliveryChannel, DeliveryState, NotificationChannelConsent, NotificationDelivery, Role)
 
 from voicebridge.store import Store
 
@@ -63,6 +63,18 @@ def test_store_initialization_is_idempotent(tmp_path):
 
 
 
+def _grant_consent(store, delivery):
+    store.save_notification_channel_consent(NotificationChannelConsent(
+        tenant_id=delivery.tenant_id,
+        recipient_id=delivery.recipient_id,
+        recipient_role=delivery.recipient_role,
+        channel=delivery.channel,
+        enabled=True,
+        consent_scope=delivery.consent_scope,
+        consent_granted_at=delivery.consent_recorded_at,
+    ))
+
+
 def test_notification_delivery_queue_requires_prior_consent_and_is_idempotent(tmp_path):
     store = Store(str(tmp_path / "delivery.sqlite3"))
     now = datetime.now(timezone.utc)
@@ -77,6 +89,7 @@ def test_notification_delivery_queue_requires_prior_consent_and_is_idempotent(tm
         created_at=now,
         next_attempt_at=now,
     )
+    _grant_consent(store, delivery)
     stored = store.enqueue_notification_delivery(delivery)
     duplicate = store.enqueue_notification_delivery(delivery.model_copy(update={
         "delivery_id": "different-id",
@@ -110,6 +123,7 @@ def test_notification_delivery_queue_claim_retry_and_terminal_failure(tmp_path):
         next_attempt_at=now,
         max_attempts=2,
     )
+    _grant_consent(store, delivery)
     store.enqueue_notification_delivery(delivery)
 
     first_claim = store.claim_notification_delivery(now, lease_seconds=30)
@@ -156,6 +170,7 @@ def test_notification_delivery_expired_lease_can_be_reclaimed(tmp_path):
         created_at=now,
         next_attempt_at=now,
     )
+    _grant_consent(store, delivery)
     store.enqueue_notification_delivery(delivery)
     first = store.claim_notification_delivery(now, lease_seconds=10)
     assert first is not None
@@ -185,6 +200,7 @@ def test_final_expired_delivery_lease_becomes_failed(tmp_path):
         next_attempt_at=now,
         max_attempts=1,
     )
+    _grant_consent(store, delivery)
     store.enqueue_notification_delivery(delivery)
     claim = store.claim_notification_delivery(now, lease_seconds=5)
     assert claim is not None
@@ -197,3 +213,49 @@ def test_final_expired_delivery_lease_becomes_failed(tmp_path):
     final = NotificationDelivery.model_validate_json(row["payload"])
     assert final.state == DeliveryState.failed
     assert final.lease_token is None
+
+
+
+def test_notification_delivery_requires_matching_current_channel_consent(tmp_path):
+    store = Store(str(tmp_path / "delivery-consent.sqlite3"))
+    now = datetime.now(timezone.utc)
+    delivery = NotificationDelivery(
+        tenant_id="school-1",
+        recipient_id="teacher-4",
+        recipient_role=Role.teacher,
+        channel=DeliveryChannel.whatsapp,
+        idempotency_key="task-assigned:task-5:whatsapp",
+        consent_scope="task-assignment-whatsapp",
+        consent_recorded_at=now - timedelta(minutes=1),
+        created_at=now,
+        next_attempt_at=now,
+    )
+    try:
+        store.enqueue_notification_delivery(delivery)
+        assert False, "No channel consent must block queue insertion."
+    except PermissionError:
+        pass
+
+    _grant_consent(store, delivery)
+    store.enqueue_notification_delivery(delivery)
+    revoked = NotificationChannelConsent(
+        tenant_id=delivery.tenant_id,
+        recipient_id=delivery.recipient_id,
+        recipient_role=delivery.recipient_role,
+        channel=delivery.channel,
+        enabled=False,
+        consent_scope=delivery.consent_scope,
+        consent_granted_at=None,
+    )
+    store.save_notification_channel_consent(revoked)
+    another = delivery.model_copy(update={
+        "delivery_id": "new-after-revocation",
+        "idempotency_key": "task-assigned:task-6:whatsapp",
+        "created_at": now + timedelta(seconds=1),
+        "consent_recorded_at": now - timedelta(minutes=1),
+    })
+    try:
+        store.enqueue_notification_delivery(another)
+        assert False, "Revoked channel consent must block new queue insertion."
+    except PermissionError:
+        pass
