@@ -58,7 +58,15 @@ def test_disabled_worker_does_not_claim_or_consume_retries(tmp_path):
 
     worker = DeliveryWorker(store)
     assert worker.run_once() == "disabled"
-    assert store.claim_notification_delivery(queued.created_at) is not None
+    from sqlalchemy import text
+    with store.engine.connect() as db:
+        row = db.execute(
+            text("SELECT payload FROM notification_deliveries WHERE delivery_id = :id"),
+            {"id": queued.delivery_id},
+        ).mappings().one()
+    unchanged = NotificationDelivery.model_validate_json(row["payload"])
+    assert unchanged.state == DeliveryState.queued
+    assert unchanged.attempt_count == 0
 
 
 def test_worker_dispatches_using_idempotency_key_and_records_acceptance(tmp_path):
