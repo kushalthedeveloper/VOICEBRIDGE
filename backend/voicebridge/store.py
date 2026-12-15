@@ -10,13 +10,13 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
-from voicebridge.models import (AuditEvent, DeliveryState, InstructionPreview, NotificationDelivery, NotificationPreferences, NotificationRecord, TaskRecord, new_id)
+from voicebridge.models import (AuditEvent, DeliveryState, InstructionPreview, NotificationChannelConsent, NotificationDelivery, NotificationPreferences, NotificationRecord, TaskRecord, new_id)
 
 
 class Store:
     """Versioned SQL store supporting SQLite development and PostgreSQL deployments."""
 
-    SCHEMA_VERSION = 5
+    SCHEMA_VERSION = 6
 
     def __init__(self, database_path: str | None = None) -> None:
         configured_url = "" if database_path is not None else os.getenv("VOICEBRIDGE_DATABASE_URL", "").strip()
@@ -123,6 +123,16 @@ class Store:
                     recipient_role TEXT NOT NULL,
                     payload TEXT NOT NULL,
                     PRIMARY KEY (tenant_id, recipient_id, recipient_role)
+                )
+            """))
+            db.execute(text("""
+                CREATE TABLE IF NOT EXISTS notification_channel_consents (
+                    tenant_id TEXT NOT NULL,
+                    recipient_id TEXT NOT NULL,
+                    recipient_role TEXT NOT NULL,
+                    channel TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    PRIMARY KEY (tenant_id, recipient_id, recipient_role, channel)
                 )
             """))
             db.execute(text("""
@@ -454,12 +464,53 @@ class Store:
             return True
 
 
+    def get_notification_channel_consents(
+        self, tenant_id: str, recipient_id: str, recipient_role: str
+    ) -> list[NotificationChannelConsent]:
+        with self.engine.connect() as db:
+            rows = db.execute(
+                text("SELECT payload FROM notification_channel_consents "
+                     "WHERE tenant_id = :tenant AND recipient_id = :recipient "
+                     "AND recipient_role = :role ORDER BY channel"),
+                {"tenant": tenant_id, "recipient": recipient_id, "role": recipient_role},
+            ).mappings().all()
+        return [NotificationChannelConsent.model_validate_json(row["payload"]) for row in rows]
+
+    def save_notification_channel_consent(
+        self, consent: NotificationChannelConsent
+    ) -> None:
+        with self._lock, self.engine.begin() as db:
+            db.execute(
+                text("INSERT INTO notification_channel_consents "
+                     "(tenant_id, recipient_id, recipient_role, channel, payload) "
+                     "VALUES (:tenant, :recipient, :role, :channel, :payload) "
+                     "ON CONFLICT (tenant_id, recipient_id, recipient_role, channel) "
+                     "DO UPDATE SET payload = excluded.payload"),
+                {"tenant": consent.tenant_id, "recipient": consent.recipient_id,
+                 "role": consent.recipient_role.value, "channel": consent.channel.value,
+                 "payload": consent.model_dump_json()},
+            )
+
     def enqueue_notification_delivery(
         self, delivery: NotificationDelivery
     ) -> NotificationDelivery:
         if delivery.consent_recorded_at > delivery.created_at:
             raise ValueError("Delivery consent must be recorded before enqueueing.")
         with self._lock, self.engine.begin() as db:
+            consent_row = db.execute(
+                text("SELECT payload FROM notification_channel_consents "
+                     "WHERE tenant_id = :tenant AND recipient_id = :recipient "
+                     "AND recipient_role = :role AND channel = :channel"),
+                {"tenant": delivery.tenant_id, "recipient": delivery.recipient_id,
+                 "role": delivery.recipient_role.value, "channel": delivery.channel.value},
+            ).mappings().first()
+            if consent_row is None:
+                raise PermissionError("No channel-specific consent is recorded.")
+            consent = NotificationChannelConsent.model_validate_json(consent_row["payload"])
+            if (not consent.enabled or consent.consent_scope != delivery.consent_scope
+                    or consent.consent_granted_at is None
+                    or consent.consent_granted_at != delivery.consent_recorded_at):
+                raise PermissionError("Delivery does not match the recipient's current channel consent.")
             db.execute(
                 text("INSERT INTO notification_deliveries "
                      "(delivery_id, idempotency_key, state, next_attempt_at, lease_until, created_at, payload) "
