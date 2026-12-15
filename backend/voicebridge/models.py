@@ -64,6 +64,10 @@ class InstructionPreview(BaseModel):
     resolution_answers: dict[str, str] = Field(default_factory=dict)
 
 
+class TaskStatusUpdate(BaseModel):
+    status: TaskStatus
+
+
 class TaskRecord(BaseModel):
     task_id: str
     preview_id: str
