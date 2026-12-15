@@ -248,6 +248,15 @@ def test_notification_delivery_requires_matching_current_channel_consent(tmp_pat
         consent_granted_at=None,
     )
     store.save_notification_channel_consent(revoked)
+    assert store.claim_notification_delivery(now + timedelta(seconds=1)) is None
+    with store.engine.connect() as db:
+        queued_row = db.execute(
+            text("SELECT payload FROM notification_deliveries WHERE delivery_id = :id"),
+            {"id": delivery.delivery_id},
+        ).mappings().one()
+    cancelled = NotificationDelivery.model_validate_json(queued_row["payload"])
+    assert cancelled.state == DeliveryState.cancelled
+
     another = delivery.model_copy(update={
         "delivery_id": "new-after-revocation",
         "idempotency_key": "task-assigned:task-6:whatsapp",
