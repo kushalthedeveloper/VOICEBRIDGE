@@ -6,9 +6,16 @@ import os
 import re
 import ssl
 import subprocess
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.credentials import (
+    CredentialStoreError, clear_device_token, load_device_token,
+    prompt_and_store_device_token,
+)
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -141,9 +148,15 @@ def send_heartbeat(api_url: str, token: str, timeout: float = 10.0) -> None:
 
 def run(interval: int, once: bool = False) -> int:
     api_url = validate_api_url(os.getenv("VOICEBRIDGE_API_URL", "").strip())
-    token = os.getenv("VOICEBRIDGE_DEVICE_TOKEN", "").strip()
+    try:
+        token = load_device_token()
+    except CredentialStoreError:
+        token = None
+    token = token or os.getenv("VOICEBRIDGE_DEVICE_TOKEN", "").strip()
     if not token:
-        raise ValueError("VOICEBRIDGE_DEVICE_TOKEN is required.")
+        raise ValueError(
+            "No device token found. Run with --store-token or set VOICEBRIDGE_DEVICE_TOKEN."
+        )
     while True:
         try:
             send_heartbeat(api_url, token)
@@ -169,7 +182,24 @@ def main() -> int:
         help="Heartbeat interval in seconds (30-300).",
     )
     parser.add_argument("--once", action="store_true", help="Send one heartbeat and exit.")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--store-token", action="store_true", help="Securely store a token in Linux Secret Service.")
+    actions.add_argument("--clear-token", action="store_true", help="Remove the stored token from Linux Secret Service.")
     args = parser.parse_args()
+    if args.store_token:
+        try:
+            prompt_and_store_device_token()
+            print("Device token stored in the OS credential store.")
+            return 0
+        except (CredentialStoreError, ValueError) as exc:
+            parser.error(str(exc))
+    if args.clear_token:
+        try:
+            clear_device_token()
+            print("Stored device token cleared.")
+            return 0
+        except CredentialStoreError as exc:
+            parser.error(str(exc))
     if not MIN_INTERVAL_SECONDS <= args.interval <= MAX_INTERVAL_SECONDS:
         parser.error("interval must be between 30 and 300.")
     try:
