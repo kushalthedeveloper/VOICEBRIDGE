@@ -157,3 +157,8 @@ See [SECURITY.md](SECURITY.md) before connecting devices or handling real data.
 ### Read-only printer status
 
 Windows devices can optionally be paired with the `printer.status.read` capability. The Windows agent then reports local printer queue status and queued-job counts to the authenticated device registry. This is read-only telemetry; VOICEBRIDGE does not submit, pause, resume or cancel print jobs.
+
+
+## Notification delivery boundary
+
+The in-app notification inbox and per-user preferences are implemented. A durable, consent-bound delivery-queue foundation now supports idempotent enqueue, worker leases, bounded retries, and failure tracking for future channel adapters. External email, SMS, WhatsApp, and push providers are **not configured or contacted**; a queue record is not a delivery receipt. See [the principal pilot guide](docs/PRINCIPAL_PILOT_GUIDE.md).
