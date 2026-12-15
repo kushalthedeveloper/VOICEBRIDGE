@@ -641,7 +641,9 @@ class Store:
             if row is None:
                 return None
             delivery = NotificationDelivery.model_validate_json(row["payload"])
-            if delivery.state != DeliveryState.sending or not lease_token or delivery.lease_token != lease_token:
+            if (delivery.state != DeliveryState.sending or not lease_token
+                    or delivery.lease_token != lease_token or delivery.lease_until is None
+                    or now > delivery.lease_until):
                 return None
             old_payload = row["payload"]
             delivery.updated_at = now
