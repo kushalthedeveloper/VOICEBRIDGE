@@ -48,6 +48,14 @@ const channelScopes: Record<DeliveryChannel, string> = {
   push: "task-assignment-push"
 };
 
+type DeliveryMetrics = {
+  counts: Record<"queued" | "sending" | "retrying" | "delivered" | "failed" | "cancelled", number>;
+  due_now: number;
+  last_updated_at: string | null;
+  scope: "tenant" | "recipient";
+  provider_connected: boolean;
+};
+
 type Notification = {
   notification_id: string;
   category: string;
@@ -102,6 +110,7 @@ export default function App() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences | null>(null);
   const [channelConsents, setChannelConsents] = useState<ChannelConsent[]>([]);
+  const [deliveryMetrics, setDeliveryMetrics] = useState<DeliveryMetrics | null>(null);
   const [notificationTenantId, setNotificationTenantId] = useState("");
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -160,15 +169,17 @@ export default function App() {
   async function refreshNotifications() {
     if (DEMO_MODE || !oidcUser) { setNotifications([]); setNotificationPreferences(null); setChannelConsents([]); return; }
     try {
-      const [inbox, settings, consents] = await Promise.all([
+      const [inbox, settings, consents, deliveryStatus] = await Promise.all([
         request<{ notifications: Notification[] }>("/v1/notifications"),
         request<{ preferences: NotificationPreferences }>("/v1/notification-preferences"),
-        request<{ tenant_id: string; consents: ChannelConsent[] }>("/v1/notification-channel-consents")
+        request<{ tenant_id: string; consents: ChannelConsent[] }>("/v1/notification-channel-consents"),
+        request<{ delivery_status: DeliveryMetrics }>("/v1/notification-delivery-status")
       ]);
       setNotifications(inbox.notifications);
       setNotificationPreferences(settings.preferences);
       setChannelConsents(consents.consents);
       setNotificationTenantId(consents.tenant_id);
+      setDeliveryMetrics(deliveryStatus.delivery_status);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load notifications.");
     }
@@ -659,6 +670,16 @@ export default function App() {
             <div className="notification-copy"><strong>{item.title}</strong><p>{item.message}</p><small>{new Date(item.created_at).toLocaleString()} · {item.delivery_status === "in_app_available" ? "Available in this inbox" : item.delivery_status}</small></div>
             {item.read_at ? <span className="read-label">Read</span> : <button className="secondary" disabled={notificationBusy} onClick={() => void markNotificationRead(item.notification_id)}>Mark read</button>}
           </article>)}</div>}
+        <div className="delivery-monitor">
+          <div className="delivery-monitor-heading"><strong>Delivery operations</strong><small>{deliveryMetrics?.scope === "recipient" ? "Your delivery queue" : "School-wide delivery queue"} · refreshed with inbox</small></div>
+          {deliveryMetrics ? <>
+            <div className="delivery-metrics-grid">
+              {(["queued", "sending", "retrying", "delivered", "failed", "cancelled"] as const).map(state => <div className="delivery-metric" key={state}><span>{state.replace("_", " ")}</span><strong>{deliveryMetrics.counts[state]}</strong></div>)}
+            </div>
+            <p className="device-help">{deliveryMetrics.due_now} item(s) currently due · Provider connected: no · Last queue update: {deliveryMetrics.last_updated_at ? new Date(deliveryMetrics.last_updated_at).toLocaleString() : "no activity"}</p>
+            <p className="device-help">“Delivered” means the adapter reported success; it does not prove that a person received or read a message. External dispatch remains disabled until a provider is configured.</p>
+          </> : <p className="device-help">Delivery metrics are not available yet.</p>}
+        </div>
         <p className="device-help">These are in-app notifications only. No email, SMS, WhatsApp, or push message is sent.</p>
       </section>}
 
