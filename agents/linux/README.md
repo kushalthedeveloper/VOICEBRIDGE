@@ -11,13 +11,31 @@ The Linux agent sends a periodic heartbeat from an enrolled Linux computer. It i
 
 For telemetry, pair with `device.status.read` and optionally `printer.status.read` and/or `battery.status.read`.
 
+## Store the token securely
+
+Install the credential-store support in the same user environment:
+
+```bash
+python3 -m pip install keyring secretstorage
+python3 agents/linux/voicebridge_agent.py --store-token
+```
+
+Enter the token at the hidden prompt. It is stored in Linux Secret Service (for example, GNOME Keyring or KWallet when exposed through Secret Service). The agent rejects plaintext and unknown keyring backends. The desktop user's Secret Service must be unlocked and available; headless service deployments need a separately designed system credential provider.
+
+To remove the saved token:
+
+```bash
+python3 agents/linux/voicebridge_agent.py --clear-token
+```
+
 ## Run with Python
 
 ```bash
 export VOICEBRIDGE_API_URL="https://your-voicebridge-api.example"
-export VOICEBRIDGE_DEVICE_TOKEN="YOUR_DEVICE_TOKEN"
 python3 agents/linux/voicebridge_agent.py --interval 60
 ```
+
+The agent prefers the OS credential store. The environment variable `VOICEBRIDGE_DEVICE_TOKEN` remains as a compatibility fallback for development and managed deployments, but is not the recommended interactive setup.
 
 Use `--once` for one heartbeat. The normal interval is 30–300 seconds. HTTP is accepted only for loopback development endpoints; public endpoints must use HTTPS with valid TLS.
 
@@ -30,5 +48,5 @@ Open the latest successful **Build VOICEBRIDGE installers** workflow and downloa
 - Printer information is read through fixed `lpstat` queries only when `printer.status.read` is granted. Only queue name, status, job count and default flag are sent; job titles and usernames are not sent.
 - Battery percentage and charging state are read from standard `/sys/class/power_supply` attributes only when `battery.status.read` is granted.
 - Missing CUPS or battery hardware is treated as unavailable telemetry, not as a device failure.
-- The token is supplied through an environment variable in this prototype. Use an OS credential store before unattended deployment.
+- Interactive token storage uses Linux Secret Service; the token is not written to an agent config file. Secret Service availability and session unlock are required.
 - Do not run it on devices you do not own or administer.
