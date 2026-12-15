@@ -194,7 +194,7 @@ def get_notification_channel_consents(actor: Annotated[Actor, Depends(current_ac
         raise HTTPException(status_code=403, detail="This role cannot manage notification consent.")
     if not actor.tenant_id:
         raise HTTPException(status_code=403, detail="A tenant identity is required.")
-    return {"consents": store.get_notification_channel_consents(
+    return {"tenant_id": actor.tenant_id, "consents": store.get_notification_channel_consents(
         actor.tenant_id, actor.actor_id, actor.role.value
     )}
 
