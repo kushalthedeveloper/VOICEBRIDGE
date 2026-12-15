@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+from sqlalchemy import inspect, text
+
 from voicebridge.delivery_worker import DeliveryWorker
 from voicebridge.models import (
     DeliveryChannel,
@@ -138,3 +140,28 @@ def test_delivery_metrics_are_scoped_by_tenant_and_teacher(tmp_path):
     assert tenant_metrics["provider_connected"] is False
     assert teacher_metrics["counts"]["queued"] == 1
     assert teacher_metrics["scope"] == "recipient"
+
+
+def test_schema_v6_delivery_rows_are_backfilled_into_indexed_scope_columns(tmp_path):
+    database = tmp_path / "delivery-schema-v6.sqlite3"
+    store = Store(str(database))
+    delivery = make_delivery(store)
+    with store.engine.begin() as db:
+        db.execute(text("UPDATE notification_deliveries SET tenant_id = NULL, recipient_id = NULL, "
+                        "recipient_role = NULL, updated_at = NULL WHERE delivery_id = :id"),
+                   {"id": delivery.delivery_id})
+        db.execute(text("UPDATE schema_meta SET version = 6 WHERE id = 1"))
+    store.engine.dispose()
+
+    migrated = Store(str(database))
+    with migrated.engine.connect() as db:
+        row = db.execute(text("SELECT tenant_id, recipient_id, recipient_role, updated_at "
+                              "FROM notification_deliveries WHERE delivery_id = :id"),
+                         {"id": delivery.delivery_id}).mappings().one()
+        indexes = {item["name"] for item in inspect(db).get_indexes("notification_deliveries")}
+    assert row["tenant_id"] == "school-1"
+    assert row["recipient_id"] == "teacher-1"
+    assert row["recipient_role"] == Role.teacher.value
+    assert row["updated_at"] is not None
+    assert "ix_notification_deliveries_scope" in indexes
+    assert migrated.check_health()
