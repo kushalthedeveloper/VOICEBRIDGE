@@ -226,6 +226,20 @@ def update_notification_channel_consent(
     return {"consent": body}
 
 
+@app.get("/v1/notification-delivery-status")
+def get_notification_delivery_status(actor: Annotated[Actor, Depends(current_actor)]):
+    if actor.role not in (Role.teacher, Role.principal, Role.admin):
+        raise HTTPException(status_code=403, detail="This role cannot access delivery status.")
+    if not actor.tenant_id:
+        raise HTTPException(status_code=403, detail="A tenant identity is required.")
+    # Teachers see only their own delivery counts; principals/admins see tenant aggregates.
+    recipient_id = actor.actor_id if actor.role == Role.teacher else None
+    metrics = store.get_notification_delivery_metrics(
+        actor.tenant_id, recipient_id=recipient_id, now=utc_now()
+    )
+    return {"delivery_status": metrics}
+
+
 @app.get("/v1/notifications")
 def list_notifications(
     actor: Annotated[Actor, Depends(current_actor)],
