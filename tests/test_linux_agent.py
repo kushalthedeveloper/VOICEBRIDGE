@@ -61,7 +61,7 @@ def test_linux_battery_reader_ignores_invalid_or_non_battery_devices(tmp_path):
 
 
 def test_linux_printer_queue_names_with_shared_prefix_are_counted_correctly():
-    printers = "printer lab is idle. enabled since Mon\\nprinter lab-color is idle. enabled since Mon"
-    jobs = "lab-1 user 100 Mon\\nlab-color-2 user 200 Mon"
+    printers = "printer lab is idle. enabled since Mon\nprinter lab-color is idle. enabled since Mon"
+    jobs = "lab-1 user 100 Mon\nlab-color-2 user 200 Mon"
     result = normalize_printer_status(printers, jobs)
     assert [item["jobs_waiting"] for item in result] == [1, 1]
