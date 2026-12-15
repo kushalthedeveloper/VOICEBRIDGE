@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
-from voicebridge.models import (AuditEvent, DeliveryState, InstructionPreview, NotificationDelivery, NotificationPreferences, NotificationRecord, TaskRecord)
+from voicebridge.models import (AuditEvent, DeliveryState, InstructionPreview, NotificationDelivery, NotificationPreferences, NotificationRecord, TaskRecord, new_id)
 
 
 class Store:
