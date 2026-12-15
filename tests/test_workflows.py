@@ -482,3 +482,66 @@ def test_notification_channel_consent_is_self_service_and_audited():
     assert disabled.status_code == 200
     assert disabled.json()["consent"]["enabled"] is False
     assert disabled.json()["consent"]["consent_granted_at"] is None
+
+
+def test_task_status_lifecycle_and_completed_state_is_terminal():
+    preview = client.post(
+        "/v1/instructions/preview",
+        headers=headers(),
+        json={"text": "Review the science lab inventory."},
+    ).json()
+    answers = {item: "Confirmed for this test." for item in preview["clarification_needed"]}
+    assert client.post(
+        f"/v1/instructions/{preview['preview_id']}/resolve",
+        headers=headers(),
+        json={"answers": answers, "assignee": "teacher-lifecycle"},
+    ).status_code == 200
+    task = client.post(
+        f"/v1/instructions/{preview['preview_id']}/approve",
+        headers=headers(),
+    ).json()["tasks"][0]
+    url = f"/v1/tasks/{task['task_id']}/status"
+    teacher = headers("teacher-lifecycle", "teacher")
+
+    started = client.put(url, headers=teacher, json={"status": "in_progress"})
+    assert started.status_code == 200
+    assert started.json()["task"]["status"] == "in_progress"
+
+    blocked = client.put(url, headers=teacher, json={"status": "blocked"})
+    assert blocked.status_code == 200
+    assert blocked.json()["task"]["status"] == "blocked"
+
+    resumed = client.put(url, headers=teacher, json={"status": "in_progress"})
+    assert resumed.status_code == 200
+    assert resumed.json()["task"]["status"] == "in_progress"
+
+    completed = client.put(url, headers=teacher, json={"status": "completed"})
+    assert completed.status_code == 200
+    assert completed.json()["task"]["status"] == "completed"
+
+    reopened = client.put(url, headers=teacher, json={"status": "pending"})
+    assert reopened.status_code == 409
+
+
+def test_teacher_cannot_change_unassigned_or_another_teachers_task():
+    preview = client.post(
+        "/v1/instructions/preview",
+        headers=headers(),
+        json={"text": "Review the library inventory."},
+    ).json()
+    answers = {item: "Confirmed for this test." for item in preview["clarification_needed"]}
+    client.post(
+        f"/v1/instructions/{preview['preview_id']}/resolve",
+        headers=headers(),
+        json={"answers": answers},
+    )
+    task = client.post(
+        f"/v1/instructions/{preview['preview_id']}/approve",
+        headers=headers(),
+    ).json()["tasks"][0]
+    response = client.put(
+        f"/v1/tasks/{task['task_id']}/status",
+        headers=headers("teacher-outsider", "teacher"),
+        json={"status": "in_progress"},
+    )
+    assert response.status_code == 403
