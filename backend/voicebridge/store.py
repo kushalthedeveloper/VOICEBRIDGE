@@ -517,14 +517,13 @@ class Store:
                      "ORDER BY next_attempt_at ASC, created_at ASC"),
                 {"now": now_text},
             ).mappings().all()
-            row = next(
-                (candidate for candidate in candidates
-                 if (lambda item: item.state == DeliveryState.sending
-                     or item.attempt_count < item.max_attempts)(
-                         NotificationDelivery.model_validate_json(candidate["payload"])
-                 )),
-                None,
-            )
+            row = None
+            for candidate in candidates:
+                candidate_delivery = NotificationDelivery.model_validate_json(candidate["payload"])
+                if (candidate_delivery.state == DeliveryState.sending
+                        or candidate_delivery.attempt_count < candidate_delivery.max_attempts):
+                    row = candidate
+                    break
             if row is None:
                 return None
             delivery = NotificationDelivery.model_validate_json(row["payload"])
