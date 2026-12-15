@@ -9,15 +9,33 @@ This small agent sends a status heartbeat from a paired Windows computer to the 
 3. Claim the Windows PC through `POST /v1/devices/claim`, with capability `device.status.read`.
 4. Store the returned device token securely. The server stores only a hash; the raw token is returned once and expires after 90 days.
 
+## Store the token securely
+
+Run this once in the Windows account that will run the agent:
+
+```powershell
+python -m pip install keyring
+python .\agents\windows\voicebridge_agent.py --store-token
+```
+
+Enter the token at the hidden prompt. It is stored in Windows Credential Manager, not in a plaintext config file. To remove it, run:
+
+```powershell
+python .\agents\windows\voicebridge_agent.py --clear-token
+```
+
+The credential belongs to the Windows user profile that stored it. If the agent later runs under a different account or as a Windows service, that service identity needs its own credential provisioning.
+
 ## Run with Python
 
 PowerShell:
 
 ```powershell
 $env:VOICEBRIDGE_API_URL = "https://your-voicebridge-api.example"
-$env:VOICEBRIDGE_DEVICE_TOKEN = "YOUR_DEVICE_TOKEN"
 python .\agents\windows\voicebridge_agent.py --interval 60
 ```
+
+The agent prefers Windows Credential Manager. The environment variable `VOICEBRIDGE_DEVICE_TOKEN` remains a compatibility fallback for development and managed deployments.
 
 For local testing only, `http://127.0.0.1:8000` is accepted. Public HTTP endpoints are rejected. The agent validates TLS certificates using the operating system's default trust store.
 
@@ -31,7 +49,7 @@ Use `--once` to send one heartbeat and exit. The normal interval must be between
 
 - Read-only online heartbeat only.
 - No remote commands, shell, file transfer, screen capture, or printer control.
-- The token is supplied through an environment variable in this prototype. Use a managed OS credential store before unattended deployment.
+- Interactive token storage uses Windows Credential Manager and is scoped to the Windows user profile.
 - Do not run it on devices you do not own or administer.
 
 
