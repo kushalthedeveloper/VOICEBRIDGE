@@ -504,21 +504,23 @@ class Store:
             delivery.state = DeliveryState.sending
             delivery.attempt_count += 1
             delivery.lease_until = datetime.fromisoformat(lease_until)
+            delivery.lease_token = new_id()
             delivery.updated_at = now
             result = db.execute(
                 text("UPDATE notification_deliveries SET state = :state, lease_until = :lease, payload = :payload "
-                     "WHERE delivery_id = :id AND "
+                     "WHERE delivery_id = :id AND payload = :old_payload AND "
                      "(((state IN ('queued', 'retrying')) AND next_attempt_at <= :now) "
                      "OR (state = 'sending' AND lease_until <= :now))"),
                 {"state": delivery.state.value, "lease": lease_until,
-                 "payload": delivery.model_dump_json(), "id": delivery.delivery_id, "now": now_text},
+                 "payload": delivery.model_dump_json(), "id": delivery.delivery_id,
+                 "now": now_text, "old_payload": row["payload"]},
             )
             if result.rowcount != 1:
                 return None
             return delivery
 
     def finish_notification_delivery(
-        self, delivery_id: str, *, success: bool, now: datetime, error: str | None = None
+        self, delivery_id: str, *, lease_token: str, success: bool, now: datetime, error: str | None = None
     ) -> NotificationDelivery | None:
         from datetime import timedelta
 
@@ -530,10 +532,12 @@ class Store:
             if row is None:
                 return None
             delivery = NotificationDelivery.model_validate_json(row["payload"])
-            if delivery.state != DeliveryState.sending:
+            if delivery.state != DeliveryState.sending or not lease_token or delivery.lease_token != lease_token:
                 return None
+            old_payload = row["payload"]
             delivery.updated_at = now
             delivery.lease_until = None
+            delivery.lease_token = None
             if success:
                 delivery.state = DeliveryState.delivered
                 delivery.last_error = None
@@ -547,9 +551,9 @@ class Store:
                     delivery.next_attempt_at = now + timedelta(seconds=delay)
             db.execute(
                 text("UPDATE notification_deliveries SET state = :state, next_attempt_at = :next_attempt, "
-                     "lease_until = NULL, payload = :payload WHERE delivery_id = :id AND state = 'sending'"),
+                     "lease_until = NULL, payload = :payload WHERE delivery_id = :id AND state = 'sending' AND payload = :old_payload"),
                 {"state": delivery.state.value, "next_attempt": delivery.next_attempt_at.isoformat(),
-                 "payload": delivery.model_dump_json(), "id": delivery_id},
+                 "payload": delivery.model_dump_json(), "id": delivery_id, "old_payload": old_payload},
             )
             return delivery
 
