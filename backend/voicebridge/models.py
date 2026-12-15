@@ -141,6 +141,8 @@ class NotificationDelivery(BaseModel):
     recipient_id: str = Field(min_length=1, max_length=120)
     recipient_role: Role
     channel: DeliveryChannel
+    resource_id: str | None = Field(default=None, max_length=160)
+    template_key: str = Field(default="task_assignment", min_length=1, max_length=80)
     state: DeliveryState = DeliveryState.queued
     attempt_count: int = Field(default=0, ge=0, le=20)
     max_attempts: int = Field(default=5, ge=1, le=20)
