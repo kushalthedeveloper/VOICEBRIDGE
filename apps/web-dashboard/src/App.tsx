@@ -48,6 +48,16 @@ const DEMO_TASKS: Task[] = [
   }
 ];
 
+type AuditEvent = {
+  event_id: string;
+  actor_id: string;
+  actor_role: Role;
+  action: string;
+  resource_id: string;
+  details: Record<string, unknown>;
+  created_at: string;
+};
+
 type NotificationPreferences = {
   tenant_id: string;
   recipient_id: string;
@@ -135,6 +145,8 @@ export default function App() {
   const [assignee, setAssignee] = useState("");
   const [deadline, setDeadline] = useState("");
   const [tasks, setTasks] = useState<Task[]>(demoMode ? DEMO_TASKS : []);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [auditBusy, setAuditBusy] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences | null>(null);
   const [channelConsents, setChannelConsents] = useState<ChannelConsent[]>([]);
@@ -191,6 +203,19 @@ export default function App() {
       setTasks(result.tasks);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load tasks.");
+    }
+  }
+
+  async function refreshAudit() {
+    if (demoMode || role === "teacher" || !oidcUser) { setAuditEvents([]); return; }
+    setAuditBusy(true);
+    try {
+      const result = await request<{ events: AuditEvent[] }>("/v1/audit?limit=100");
+      setAuditEvents(result.events);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load the audit log.");
+    } finally {
+      setAuditBusy(false);
     }
   }
 
@@ -284,6 +309,7 @@ export default function App() {
     if (!demoMode && !oidcUser) return;
     void refreshTasks();
     void refreshNotifications();
+    void refreshAudit();
   }, [role, actorId, oidcUser?.access_token, demoMode]);
 
   useEffect(() => {
@@ -693,6 +719,19 @@ export default function App() {
         <div className="section-heading"><div><p className="eyebrow">LIVE WORK QUEUE</p><h2>{role === "teacher" ? "Your assigned work" : "School tasks"}</h2></div><button className="refresh" onClick={refreshTasks}>↻ Refresh</button></div>
         {(demoMode && role === "teacher" ? tasks.filter(task => task.assignee === actorId) : tasks).length === 0 ? <div className="empty"><span>✓</span><strong>No tasks yet</strong><p>Approved instructions will appear here.</p></div> : <div className="task-list">{(demoMode && role === "teacher" ? tasks.filter(task => task.assignee === actorId) : tasks).map(task => <article className="task" key={task.task_id}><div className="task-icon">✓</div><div className="task-copy"><strong>{task.title}</strong><p>{task.description}</p><small>{task.assignee ? `Assigned: ${task.assignee}` : "Unassigned"}{task.due_date_text ? ` · Due: ${task.due_date_text}` : ""}</small></div><span className={`status ${task.status}`}>{task.status.replace("_", " ")}</span>{task.status !== "completed" && <div className="task-actions">{task.status === "pending" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "in_progress")}>Start</button>}{task.status === "blocked" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "in_progress")}>Resume</button>}{task.status !== "blocked" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "blocked")}>Block</button>}<button className="complete" disabled={busy} onClick={() => completeTask(task.task_id)}>Complete</button></div>}</article>)}</div>}
       </section>
+
+      {!demoMode && role !== "teacher" && <section className="panel audit-panel">
+        <div className="section-heading">
+          <div><p className="eyebrow">ACCOUNTABILITY</p><h2>Recent audit activity</h2></div>
+          <button className="refresh" disabled={auditBusy} onClick={refreshAudit}>↻ Refresh</button>
+        </div>
+        {auditEvents.length === 0
+          ? <div className="empty"><span>✓</span><strong>No recorded activity yet</strong><p>Approved instructions, task changes and device actions will appear here.</p></div>
+          : <div className="audit-list">{auditEvents.map(event => <article className="audit-event" key={event.event_id}>
+              <div><strong>{event.action.replaceAll(".", " ")}</strong><p>{event.actor_id} · {event.actor_role} · {event.resource_id}</p></div>
+              <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
+            </article>)}</div>}
+      </section>}
 
       {!demoMode && <section className="panel notification-panel">
         <div className="section-heading">
