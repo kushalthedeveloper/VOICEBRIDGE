@@ -96,10 +96,10 @@ type VoiceRecognition = {
 type VoiceRecognitionConstructor = new () => VoiceRecognition;
 
 const API = import.meta.env.VITE_API_URL || (Capacitor.isNativePlatform() ? "" : "http://127.0.0.1:8000");
-const DEFAULT_DEMO_MODE = import.meta.env.VITE_demoMode === "true";
+const DEFAULT_DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 
 export default function App() {
-  const [demoMode, setDemoMode] = useState(DEFAULT_demoMode);
+  const [demoMode, setDemoMode] = useState(DEFAULT_DEMO_MODE);
   const [role, setRole] = useState<Role>("principal");
   const [actorId, setActorId] = useState("principal-demo");
   const [instruction, setInstruction] = useState("");
