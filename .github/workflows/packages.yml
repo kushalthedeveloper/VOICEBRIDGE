@@ -7,7 +7,9 @@ on:
       - "apps/web-dashboard/**"
       - "agents/**"
       - "backend/**"
+      - "tests/**"
       - "pyproject.toml"
+      - "package-lock.json"
       - ".github/workflows/packages.yml"
   workflow_dispatch:
 
@@ -37,7 +39,7 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         working-directory: apps/web-dashboard
-        run: npm install
+        run: npm ci
       - name: Build web application
         working-directory: apps/web-dashboard
         env:
