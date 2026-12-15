@@ -16,7 +16,7 @@ from voicebridge.models import (AuditEvent, DeliveryState, InstructionPreview, N
 class Store:
     """Versioned SQL store supporting SQLite development and PostgreSQL deployments."""
 
-    SCHEMA_VERSION = 6
+    SCHEMA_VERSION = 7
 
     def __init__(self, database_path: str | None = None) -> None:
         configured_url = "" if database_path is not None else os.getenv("VOICEBRIDGE_DATABASE_URL", "").strip()
@@ -139,16 +139,42 @@ class Store:
                 CREATE TABLE IF NOT EXISTS notification_deliveries (
                     delivery_id TEXT PRIMARY KEY,
                     idempotency_key TEXT NOT NULL UNIQUE,
+                    tenant_id TEXT,
+                    recipient_id TEXT,
+                    recipient_role TEXT,
                     state TEXT NOT NULL,
                     next_attempt_at TEXT NOT NULL,
                     lease_until TEXT,
                     created_at TEXT NOT NULL,
+                    updated_at TEXT,
                     payload TEXT NOT NULL
                 )
             """))
+            delivery_columns = {column["name"] for column in inspect(db).get_columns("notification_deliveries")}
+            for column_name in ("tenant_id", "recipient_id", "recipient_role", "updated_at"):
+                if column_name not in delivery_columns:
+                    db.execute(text(f"ALTER TABLE notification_deliveries ADD COLUMN {column_name} TEXT"))
+            # Backfill indexed scope fields from the canonical JSON payload for existing rows.
+            legacy_delivery_rows = db.execute(
+                text("SELECT delivery_id, payload FROM notification_deliveries "
+                     "WHERE tenant_id IS NULL OR recipient_id IS NULL OR recipient_role IS NULL OR updated_at IS NULL")
+            ).mappings().all()
+            for legacy_row in legacy_delivery_rows:
+                legacy_delivery = NotificationDelivery.model_validate_json(legacy_row["payload"])
+                db.execute(
+                    text("UPDATE notification_deliveries SET tenant_id = :tenant, recipient_id = :recipient, "
+                         "recipient_role = :role, updated_at = :updated WHERE delivery_id = :id"),
+                    {"tenant": legacy_delivery.tenant_id, "recipient": legacy_delivery.recipient_id,
+                     "role": legacy_delivery.recipient_role.value, "updated": legacy_delivery.updated_at.isoformat(),
+                     "id": legacy_row["delivery_id"]},
+                )
             db.execute(text("""
                 CREATE INDEX IF NOT EXISTS ix_notification_deliveries_due
                 ON notification_deliveries(state, next_attempt_at)
+            """))
+            db.execute(text("""
+                CREATE INDEX IF NOT EXISTS ix_notification_deliveries_scope
+                ON notification_deliveries(tenant_id, recipient_id, state)
             """))
             db.execute(text("""
                 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -513,16 +539,21 @@ class Store:
                 raise PermissionError("Delivery does not match the recipient's current channel consent.")
             db.execute(
                 text("INSERT INTO notification_deliveries "
-                     "(delivery_id, idempotency_key, state, next_attempt_at, lease_until, created_at, payload) "
-                     "VALUES (:id, :key, :state, :next_attempt, :lease, :created, :payload) "
-                     "ON CONFLICT (idempotency_key) DO NOTHING"),
+                     "(delivery_id, idempotency_key, tenant_id, recipient_id, recipient_role, state, "
+                     "next_attempt_at, lease_until, created_at, updated_at, payload) "
+                     "VALUES (:id, :key, :tenant, :recipient, :role, :state, :next_attempt, :lease, "
+                     ":created, :updated, :payload) ON CONFLICT (idempotency_key) DO NOTHING"),
                 {
                     "id": delivery.delivery_id,
                     "key": delivery.idempotency_key,
+                    "tenant": delivery.tenant_id,
+                    "recipient": delivery.recipient_id,
+                    "role": delivery.recipient_role.value,
                     "state": delivery.state.value,
                     "next_attempt": delivery.next_attempt_at.isoformat(),
                     "lease": delivery.lease_until.isoformat() if delivery.lease_until else None,
                     "created": delivery.created_at.isoformat(),
+                    "updated": delivery.updated_at.isoformat(),
                     "payload": delivery.model_dump_json(),
                 },
             )
@@ -536,34 +567,33 @@ class Store:
         self, tenant_id: str, *, recipient_id: str | None = None,
         now: datetime | None = None,
     ) -> dict[str, Any]:
-        """Return privacy-safe delivery counts for one tenant or one recipient."""
-        from collections import Counter
-
-        current = now or datetime.now(timezone.utc)
+        """Return indexed, privacy-safe delivery counts for one tenant or recipient."""
+        current_text = (now or datetime.now(timezone.utc)).isoformat()
+        filters = "tenant_id = :tenant"
+        params: dict[str, Any] = {"tenant": tenant_id, "now": current_text}
+        if recipient_id is not None:
+            filters += " AND recipient_id = :recipient"
+            params["recipient"] = recipient_id
         with self.engine.connect() as db:
-            rows = db.execute(
-                text("SELECT payload FROM notification_deliveries")
+            grouped = db.execute(
+                text("SELECT state, COUNT(*) AS total FROM notification_deliveries "
+                     f"WHERE {filters} GROUP BY state"),
+                params,
             ).mappings().all()
-        deliveries = [
-            NotificationDelivery.model_validate_json(row["payload"])
-            for row in rows
-        ]
-        scoped = [
-            item for item in deliveries
-            if item.tenant_id == tenant_id
-            and (recipient_id is None or item.recipient_id == recipient_id)
-        ]
-        counts = Counter(item.state.value for item in scoped)
-        due_now = sum(
-            1 for item in scoped
-            if item.state in (DeliveryState.queued, DeliveryState.retrying)
-            and item.next_attempt_at <= current
-        )
-        last_updated = max((item.updated_at for item in scoped), default=None)
+            due_now = db.execute(
+                text("SELECT COUNT(*) FROM notification_deliveries "
+                     f"WHERE {filters} AND state IN ('queued', 'retrying') AND next_attempt_at <= :now"),
+                params,
+            ).scalar_one()
+            last_updated = db.execute(
+                text(f"SELECT MAX(updated_at) FROM notification_deliveries WHERE {filters}"),
+                params,
+            ).scalar_one()
+        counts_by_state = {row["state"]: row["total"] for row in grouped}
         return {
-            "counts": {state.value: counts.get(state.value, 0) for state in DeliveryState},
+            "counts": {state.value: counts_by_state.get(state.value, 0) for state in DeliveryState},
             "due_now": due_now,
-            "last_updated_at": last_updated.isoformat() if last_updated else None,
+            "last_updated_at": last_updated,
             "scope": "recipient" if recipient_id is not None else "tenant",
             "provider_connected": False,
         }
@@ -592,10 +622,10 @@ class Store:
                     abandoned.last_error = "Worker lease expired after the final attempt."
                     abandoned.updated_at = now
                     db.execute(
-                        text("UPDATE notification_deliveries SET state = 'failed', lease_until = NULL, payload = :payload "
+                        text("UPDATE notification_deliveries SET state = 'failed', lease_until = NULL, updated_at = :updated, payload = :payload "
                              "WHERE delivery_id = :id AND payload = :old_payload"),
-                        {"payload": abandoned.model_dump_json(), "id": abandoned.delivery_id,
-                         "old_payload": expired["payload"]},
+                        {"payload": abandoned.model_dump_json(), "updated": abandoned.updated_at.isoformat(),
+                         "id": abandoned.delivery_id, "old_payload": expired["payload"]},
                     )
             candidates = db.execute(
                 text("SELECT delivery_id, payload FROM notification_deliveries "
@@ -635,9 +665,10 @@ class Store:
                     candidate_delivery.last_error = "Channel consent was withdrawn before dispatch."
                     candidate_delivery.updated_at = now
                     db.execute(
-                        text("UPDATE notification_deliveries SET state = 'cancelled', lease_until = NULL, payload = :payload "
+                        text("UPDATE notification_deliveries SET state = 'cancelled', lease_until = NULL, updated_at = :updated, payload = :payload "
                              "WHERE delivery_id = :id AND payload = :old_payload"),
                         {"payload": candidate_delivery.model_dump_json(),
+                         "updated": candidate_delivery.updated_at.isoformat(),
                          "id": candidate_delivery.delivery_id, "old_payload": candidate["payload"]},
                     )
                     continue
@@ -652,11 +683,12 @@ class Store:
             delivery.lease_token = new_id()
             delivery.updated_at = now
             result = db.execute(
-                text("UPDATE notification_deliveries SET state = :state, lease_until = :lease, payload = :payload "
+                text("UPDATE notification_deliveries SET state = :state, lease_until = :lease, updated_at = :updated, payload = :payload "
                      "WHERE delivery_id = :id AND payload = :old_payload AND "
                      "(((state IN ('queued', 'retrying')) AND next_attempt_at <= :now) "
                      "OR (state = 'sending' AND lease_until <= :now))"),
                 {"state": delivery.state.value, "lease": lease_until,
+                 "updated": delivery.updated_at.isoformat(),
                  "payload": delivery.model_dump_json(), "id": delivery.delivery_id,
                  "now": now_text, "old_payload": row["payload"]},
             )
@@ -698,8 +730,9 @@ class Store:
                     delivery.next_attempt_at = now + timedelta(seconds=delay)
             result = db.execute(
                 text("UPDATE notification_deliveries SET state = :state, next_attempt_at = :next_attempt, "
-                     "lease_until = NULL, payload = :payload WHERE delivery_id = :id AND state = 'sending' AND payload = :old_payload"),
+                     "lease_until = NULL, updated_at = :updated, payload = :payload WHERE delivery_id = :id AND state = 'sending' AND payload = :old_payload"),
                 {"state": delivery.state.value, "next_attempt": delivery.next_attempt_at.isoformat(),
+                 "updated": delivery.updated_at.isoformat(),
                  "payload": delivery.model_dump_json(), "id": delivery_id, "old_payload": old_payload},
             )
             return delivery if result.rowcount == 1 else None
