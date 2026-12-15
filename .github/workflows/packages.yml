@@ -30,10 +30,6 @@ jobs:
             target: --linux AppImage deb --x64
             artifact: linux-installers
             files: apps/web-dashboard/release/*
-          - os: macos-latest
-            target: --mac dmg
-            artifact: macos-installer
-            files: apps/web-dashboard/release/*.dmg
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -105,49 +101,6 @@ jobs:
         with:
           name: android-debug-apk
           path: apps/web-dashboard/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-
-  ios-simulator:
-    name: iOS simulator build (unsigned)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Install dependencies
-        working-directory: apps/web-dashboard
-        run: npm install
-      - name: Build web application
-        working-directory: apps/web-dashboard
-        run: npm run build
-      - name: Generate iOS project
-        working-directory: apps/web-dashboard
-        run: npx cap add ios
-      - name: Add iOS speech privacy descriptions
-        working-directory: apps/web-dashboard
-        run: |
-          /usr/libexec/PlistBuddy -c "Add :NSSpeechRecognitionUsageDescription string VOICEBRIDGE uses speech recognition to turn your spoken instructions into editable text." ios/App/App/Info.plist
-          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string VOICEBRIDGE uses the microphone only when you start a voice instruction." ios/App/App/Info.plist
-      - name: Sync iOS project
-        working-directory: apps/web-dashboard
-        run: npx cap sync ios
-      - name: Build unsigned simulator app
-        working-directory: apps/web-dashboard
-        run: |
-          xcodebuild -workspace ios/App/App.xcworkspace \
-            -scheme App \
-            -sdk iphonesimulator \
-            -configuration Debug \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO
-          cd build/Build/Products/Debug-iphonesimulator
-          ditto -c -k --sequesterRsrc --keepParent App.app VOICEBRIDGE-iOS-Simulator.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ios-simulator-app-not-for-iphone
-          path: apps/web-dashboard/build/Build/Products/Debug-iphonesimulator/VOICEBRIDGE-iOS-Simulator.zip
           if-no-files-found: error
           retention-days: 14
 
