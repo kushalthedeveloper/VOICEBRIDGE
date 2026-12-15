@@ -169,3 +169,22 @@ jobs:
           path: dist/VOICEBRIDGE-Agent.exe
           if-no-files-found: error
           retention-days: 14
+
+  linux-agent:
+    name: Linux read-only device agent
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packager
+        run: python -m pip install pyinstaller
+      - name: Build standalone agent
+        run: pyinstaller --onefile --name VOICEBRIDGE-Linux-Agent agents/linux/voicebridge_agent.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-device-agent
+          path: dist/VOICEBRIDGE-Linux-Agent
+          if-no-files-found: error
+          retention-days: 14
