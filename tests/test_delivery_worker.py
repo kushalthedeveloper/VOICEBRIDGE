@@ -96,3 +96,45 @@ def test_worker_records_retry_without_leaking_provider_error_text(tmp_path):
     stored = NotificationDelivery.model_validate_json(row["payload"])
     assert stored.last_error == "Adapter failure (OSError)"
     assert "Simulated provider outage" not in (stored.last_error or "")
+
+
+def test_delivery_metrics_are_scoped_by_tenant_and_teacher(tmp_path):
+    store = Store(str(tmp_path / "delivery-metrics.sqlite3"))
+    first = make_delivery(store)
+
+    second_consent = NotificationChannelConsent(
+        tenant_id="school-1", recipient_id="teacher-2", recipient_role=Role.teacher,
+        channel=DeliveryChannel.email, enabled=True,
+        consent_scope="task-assignment-email",
+        consent_granted_at=first.consent_recorded_at,
+    )
+    store.save_notification_channel_consent(second_consent)
+    second = first.model_copy(update={
+        "delivery_id": "delivery-teacher-2", "recipient_id": "teacher-2",
+        "idempotency_key": "task-assigned:task-2:email",
+    })
+    store.enqueue_notification_delivery(second)
+
+    other_tenant_consent = NotificationChannelConsent(
+        tenant_id="school-2", recipient_id="teacher-3", recipient_role=Role.teacher,
+        channel=DeliveryChannel.email, enabled=True,
+        consent_scope="task-assignment-email",
+        consent_granted_at=first.consent_recorded_at,
+    )
+    store.save_notification_channel_consent(other_tenant_consent)
+    third = first.model_copy(update={
+        "delivery_id": "delivery-other-school", "tenant_id": "school-2",
+        "recipient_id": "teacher-3", "idempotency_key": "task-assigned:task-3:email",
+    })
+    store.enqueue_notification_delivery(third)
+
+    tenant_metrics = store.get_notification_delivery_metrics("school-1")
+    teacher_metrics = store.get_notification_delivery_metrics(
+        "school-1", recipient_id="teacher-1"
+    )
+    assert tenant_metrics["counts"]["queued"] == 2
+    assert tenant_metrics["due_now"] == 2
+    assert tenant_metrics["scope"] == "tenant"
+    assert tenant_metrics["provider_connected"] is False
+    assert teacher_metrics["counts"]["queued"] == 1
+    assert teacher_metrics["scope"] == "recipient"
