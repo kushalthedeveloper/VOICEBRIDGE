@@ -147,6 +147,22 @@ def complete_task(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@app.put("/v1/tasks/{task_id}/status")
+def update_task_status(
+    task_id: str,
+    body: TaskStatusUpdate,
+    actor: Annotated[Actor, Depends(current_actor)],
+):
+    try:
+        return {"task": service.update_task_status(actor, task_id, body.status)}
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except WorkflowError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @app.get("/v1/notification-preferences")
 def get_notification_preferences(actor: Annotated[Actor, Depends(current_actor)]):
     if actor.role not in (Role.teacher, Role.principal, Role.admin):
