@@ -117,3 +117,12 @@ The notification table is added through the versioned schema initializer. SQLite
 Each authenticated user can enable or disable in-app task-assignment notifications for their own account. The default is enabled. Preferences are scoped by tenant, user ID, and role; users cannot change another account's settings. When disabled, future task-assignment inbox records are not created for that user. Existing notifications remain in the inbox.
 
 Email, SMS, WhatsApp, and mobile push delivery are not configured or enabled by this preference. They remain unavailable until a provider, separate channel-specific consent, and delivery monitoring are implemented.
+
+
+### Durable notification delivery queue foundation
+
+The backend now has a versioned, durable queue record for future email, SMS, WhatsApp, and push adapters. Queue records store recipient/channel metadata, a consent scope and prior consent timestamp, idempotency key, attempt count, retry schedule, and worker lease. Message bodies and provider credentials are not stored in the queue.
+
+The queue supports safe idempotent enqueue, single-worker claims with expiring leases, exponential retry delays, and terminal failure after the configured attempt limit. It is an infrastructure foundation only: **no worker or external provider is enabled, and no messages are sent**. An integration must independently verify current channel-specific consent and provider configuration before dispatch. The in-app inbox remains separate and is not represented as an external delivery.
+
+Schema version 5 creates the queue table. SQLite-to-PostgreSQL migration copies queue records when present and treats the table as optional for older source databases.
