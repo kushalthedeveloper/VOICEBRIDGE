@@ -142,3 +142,8 @@ The authenticated dashboard now displays independent consent switches for email,
 A provider-independent worker entry point is available in `voicebridge.delivery_worker.DeliveryWorker`. It processes at most one queue record per call and requires an explicitly supplied adapter whose `enabled` flag is true. The default adapter is disabled and does not claim queue work. Adapter failures are recorded using exception type only, avoiding accidental persistence of provider response text or secrets. A worker lease must still be current when completion is recorded.
 
 No scheduler, external adapter, provider credentials, or automatic dispatch process is installed. Provider adapters must use the queue idempotency key with the provider where supported and must report provider acceptance accurately; this worker does not independently prove that a recipient received or read a message.
+
+
+## Notification delivery monitoring
+
+The authenticated dashboard now includes privacy-scoped delivery queue counts. Principals and admins see tenant-level aggregate counts; teachers see only their own queue counts. The status endpoint returns counts by queue state, the number currently due, and the last update timestamp. It does not return message bodies, recipient addresses, or provider error strings. The default delivery adapter remains disabled. A successful adapter result is not proof that a person received or read a message. No external notification provider is configured by this milestone.
