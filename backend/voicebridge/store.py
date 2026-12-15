@@ -510,15 +510,21 @@ class Store:
                         {"payload": abandoned.model_dump_json(), "id": abandoned.delivery_id,
                          "old_payload": expired["payload"]},
                     )
-            row = db.execute(
+            candidates = db.execute(
                 text("SELECT delivery_id, payload FROM notification_deliveries "
-                     "WHERE (((state IN ('queued', 'retrying')) AND next_attempt_at <= :now "
-                     "AND CAST(json_extract(payload, '$.attempt_count') AS INTEGER) < "
-                     "CAST(json_extract(payload, '$.max_attempts') AS INTEGER)) "
+                     "WHERE ((state IN ('queued', 'retrying') AND next_attempt_at <= :now) "
                      "OR (state = 'sending' AND lease_until <= :now)) "
-                     "ORDER BY next_attempt_at ASC, created_at ASC LIMIT 1"),
+                     "ORDER BY next_attempt_at ASC, created_at ASC"),
                 {"now": now_text},
-            ).mappings().first()
+            ).mappings().all()
+            row = next(
+                (candidate for candidate in candidates
+                 if (lambda item: item.state == DeliveryState.sending
+                     or item.attempt_count < item.max_attempts)(
+                         NotificationDelivery.model_validate_json(candidate["payload"])
+                 )),
+                None,
+            )
             if row is None:
                 return None
             delivery = NotificationDelivery.model_validate_json(row["payload"])
