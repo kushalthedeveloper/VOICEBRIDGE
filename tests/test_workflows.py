@@ -411,3 +411,74 @@ def test_device_list_marks_old_heartbeat_stale(monkeypatch):
     device = next(item for item in response.json()["devices"] if item["device_id"] == claimed.json()["device"]["device_id"])
     assert device["connection_status"] == "stale"
     assert device["state"] == "online"  # Stored device state is not silently rewritten.
+
+
+
+def test_notification_channel_consent_is_self_service_and_audited():
+    headers_for_teacher = headers("teacher-consent-1", "teacher")
+    initial = client.get(
+        "/v1/notification-channel-consents", headers=headers_for_teacher
+    )
+    assert initial.status_code == 200
+    assert initial.json()["consents"] == []
+
+    enabled = client.put(
+        "/v1/notification-channel-consents",
+        headers=headers_for_teacher,
+        json={
+            "tenant_id": "local-development",
+            "recipient_id": "teacher-consent-1",
+            "recipient_role": "teacher",
+            "channel": "email",
+            "enabled": True,
+            "consent_scope": "task-assignment-email",
+        },
+    )
+    assert enabled.status_code == 200
+    consent = enabled.json()["consent"]
+    assert consent["enabled"] is True
+    assert consent["consent_granted_at"] is not None
+
+    other_user = client.put(
+        "/v1/notification-channel-consents",
+        headers=headers("teacher-consent-2", "teacher"),
+        json={
+            "tenant_id": "local-development",
+            "recipient_id": "teacher-consent-1",
+            "recipient_role": "teacher",
+            "channel": "email",
+            "enabled": False,
+            "consent_scope": "task-assignment-email",
+        },
+    )
+    assert other_user.status_code == 403
+
+    wrong_scope = client.put(
+        "/v1/notification-channel-consents",
+        headers=headers_for_teacher,
+        json={
+            "tenant_id": "local-development",
+            "recipient_id": "teacher-consent-1",
+            "recipient_role": "teacher",
+            "channel": "sms",
+            "enabled": True,
+            "consent_scope": "task-assignment-email",
+        },
+    )
+    assert wrong_scope.status_code == 422
+
+    disabled = client.put(
+        "/v1/notification-channel-consents",
+        headers=headers_for_teacher,
+        json={
+            "tenant_id": "local-development",
+            "recipient_id": "teacher-consent-1",
+            "recipient_role": "teacher",
+            "channel": "email",
+            "enabled": False,
+            "consent_scope": "task-assignment-email",
+        },
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["consent"]["enabled"] is False
+    assert disabled.json()["consent"]["consent_granted_at"] is None
