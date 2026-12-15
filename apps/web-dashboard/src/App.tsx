@@ -450,6 +450,28 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  async function changeTaskStatus(taskId: string, status: Task["status"]) {
+    setBusy(true); setError(""); setNotice("");
+    if (DEMO_MODE) {
+      setTasks(current => current.map(task => task.task_id === taskId ? { ...task, status } : task));
+      setBusy(false);
+      setNotice(`Demo task status changed to ${status.replace("_", " ")}.`);
+      return;
+    }
+    try {
+      await request(`/v1/tasks/${taskId}/status`, {
+        method: "PUT",
+        body: JSON.stringify({ status })
+      });
+      await refreshTasks();
+      setNotice(`Task moved to ${status.replace("_", " ")}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not change task status.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function startNativeVoiceCapture() {
     setListening(true);
     setVoiceStatus("Checking microphone and speech-recognition permissions…");
@@ -627,7 +649,7 @@ export default function App() {
 
       <section className="panel task-panel">
         <div className="section-heading"><div><p className="eyebrow">LIVE WORK QUEUE</p><h2>{role === "teacher" ? "Your assigned work" : "School tasks"}</h2></div><button className="refresh" onClick={refreshTasks}>↻ Refresh</button></div>
-        {tasks.length === 0 ? <div className="empty"><span>✓</span><strong>No tasks yet</strong><p>Approved instructions will appear here.</p></div> : <div className="task-list">{tasks.map(task => <article className="task" key={task.task_id}><div className="task-icon">✓</div><div className="task-copy"><strong>{task.title}</strong><p>{task.description}</p><small>{task.assignee ? `Assigned: ${task.assignee}` : "Unassigned"}{task.due_date_text ? ` · Due: ${task.due_date_text}` : ""}</small></div><span className={`status ${task.status}`}>{task.status.replace("_", " ")}</span>{task.status !== "completed" && <button className="complete" disabled={busy} onClick={() => completeTask(task.task_id)}>Complete</button>}</article>)}</div>}
+        {tasks.length === 0 ? <div className="empty"><span>✓</span><strong>No tasks yet</strong><p>Approved instructions will appear here.</p></div> : <div className="task-list">{tasks.map(task => <article className="task" key={task.task_id}><div className="task-icon">✓</div><div className="task-copy"><strong>{task.title}</strong><p>{task.description}</p><small>{task.assignee ? `Assigned: ${task.assignee}` : "Unassigned"}{task.due_date_text ? ` · Due: ${task.due_date_text}` : ""}</small></div><span className={`status ${task.status}`}>{task.status.replace("_", " ")}</span>{task.status !== "completed" && <div className="task-actions">{task.status === "pending" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "in_progress")}>Start</button>}{task.status === "blocked" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "in_progress")}>Resume</button>}{task.status !== "blocked" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "blocked")}>Block</button>}<button className="complete" disabled={busy} onClick={() => completeTask(task.task_id)}>Complete</button></div>}</article>)}</div>}
       </section>
 
       {!DEMO_MODE && <section className="panel notification-panel">
