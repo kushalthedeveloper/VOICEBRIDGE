@@ -491,9 +491,30 @@ class Store:
         now_text = now.isoformat()
         lease_until = (now + timedelta(seconds=lease_seconds)).isoformat()
         with self._lock, self.engine.begin() as db:
+            exhausted = db.execute(
+                text("SELECT delivery_id, payload FROM notification_deliveries "
+                     "WHERE state = 'sending' AND lease_until <= :now"),
+                {"now": now_text},
+            ).mappings().all()
+            for expired in exhausted:
+                abandoned = NotificationDelivery.model_validate_json(expired["payload"])
+                if abandoned.attempt_count >= abandoned.max_attempts:
+                    abandoned.state = DeliveryState.failed
+                    abandoned.lease_until = None
+                    abandoned.lease_token = None
+                    abandoned.last_error = "Worker lease expired after the final attempt."
+                    abandoned.updated_at = now
+                    db.execute(
+                        text("UPDATE notification_deliveries SET state = 'failed', lease_until = NULL, payload = :payload "
+                             "WHERE delivery_id = :id AND payload = :old_payload"),
+                        {"payload": abandoned.model_dump_json(), "id": abandoned.delivery_id,
+                         "old_payload": expired["payload"]},
+                    )
             row = db.execute(
                 text("SELECT delivery_id, payload FROM notification_deliveries "
-                     "WHERE ((state IN ('queued', 'retrying') AND next_attempt_at <= :now) "
+                     "WHERE (((state IN ('queued', 'retrying')) AND next_attempt_at <= :now "
+                     "AND CAST(json_extract(payload, '$.attempt_count') AS INTEGER) < "
+                     "CAST(json_extract(payload, '$.max_attempts') AS INTEGER)) "
                      "OR (state = 'sending' AND lease_until <= :now)) "
                      "ORDER BY next_attempt_at ASC, created_at ASC LIMIT 1"),
                 {"now": now_text},
@@ -549,11 +570,11 @@ class Store:
                     delay = min(60 * (2 ** max(delivery.attempt_count - 1, 0)), 3600)
                     delivery.state = DeliveryState.retrying
                     delivery.next_attempt_at = now + timedelta(seconds=delay)
-            db.execute(
+            result = db.execute(
                 text("UPDATE notification_deliveries SET state = :state, next_attempt_at = :next_attempt, "
                      "lease_until = NULL, payload = :payload WHERE delivery_id = :id AND state = 'sending' AND payload = :old_payload"),
                 {"state": delivery.state.value, "next_attempt": delivery.next_attempt_at.isoformat(),
                  "payload": delivery.model_dump_json(), "id": delivery_id, "old_payload": old_payload},
             )
-            return delivery
+            return delivery if result.rowcount == 1 else None
 
