@@ -102,6 +102,7 @@ export default function App() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences | null>(null);
   const [channelConsents, setChannelConsents] = useState<ChannelConsent[]>([]);
+  const [notificationTenantId, setNotificationTenantId] = useState("");
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -162,11 +163,12 @@ export default function App() {
       const [inbox, settings, consents] = await Promise.all([
         request<{ notifications: Notification[] }>("/v1/notifications"),
         request<{ preferences: NotificationPreferences }>("/v1/notification-preferences"),
-        request<{ consents: ChannelConsent[] }>("/v1/notification-channel-consents")
+        request<{ tenant_id: string; consents: ChannelConsent[] }>("/v1/notification-channel-consents")
       ]);
       setNotifications(inbox.notifications);
       setNotificationPreferences(settings.preferences);
       setChannelConsents(consents.consents);
+      setNotificationTenantId(consents.tenant_id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load notifications.");
     }
@@ -199,7 +201,7 @@ export default function App() {
         {
           method: "PUT",
           body: JSON.stringify({
-            tenant_id: channelConsents[0]?.tenant_id || oidcUser?.profile.tenant_id || "",
+            tenant_id: notificationTenantId,
             recipient_id: actorId,
             recipient_role: role,
             channel,
