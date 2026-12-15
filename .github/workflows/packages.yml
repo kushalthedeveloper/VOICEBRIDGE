@@ -162,7 +162,7 @@ jobs:
       - name: Install packager and credential-store backend
         run: python -m pip install pyinstaller keyring
       - name: Build standalone agent
-        run: pyinstaller --onefile --collect-all keyring --name VOICEBRIDGE-Agent agents/windows/voicebridge_agent.py
+        run: pyinstaller --paths . --onefile --collect-all keyring --name VOICEBRIDGE-Agent agents/windows/voicebridge_agent.py
       - uses: actions/upload-artifact@v4
         with:
           name: windows-device-agent
@@ -181,7 +181,7 @@ jobs:
       - name: Install packager and credential-store backend
         run: python -m pip install pyinstaller keyring secretstorage
       - name: Build standalone agent
-        run: pyinstaller --onefile --collect-all keyring --collect-all secretstorage --name VOICEBRIDGE-Linux-Agent agents/linux/voicebridge_agent.py
+        run: pyinstaller --paths . --onefile --collect-all keyring --collect-all secretstorage --name VOICEBRIDGE-Linux-Agent agents/linux/voicebridge_agent.py
       - uses: actions/upload-artifact@v4
         with:
           name: linux-device-agent
