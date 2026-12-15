@@ -83,6 +83,7 @@ def test_sqlite_migration_apply_copies_and_verifies_rows(tmp_path):
             assert db.execute(text("SELECT COUNT(*) FROM device_credentials")).scalar_one() == 1
             assert db.execute(text("SELECT COUNT(*) FROM notifications")).scalar_one() == 0
             assert db.execute(text("SELECT COUNT(*) FROM notification_preferences")).scalar_one() == 0
+            assert db.execute(text("SELECT COUNT(*) FROM notification_deliveries")).scalar_one() == 0
     finally:
         engine.dispose()
 
@@ -94,6 +95,7 @@ def test_sqlite_migration_accepts_legacy_source_without_notifications_table(tmp_
     with sqlite3.connect(source) as db:
         db.execute("DROP TABLE notifications")
         db.execute("DROP TABLE notification_preferences")
+        db.execute("DROP TABLE notification_deliveries")
     Store(str(destination))
 
     report = migrate_sqlite(str(source), _url(destination), apply=True)
