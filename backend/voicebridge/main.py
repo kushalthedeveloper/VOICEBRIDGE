@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from voicebridge.models import (Actor, AuditEvent, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role, NotificationPreferences, utc_now)
+from voicebridge.models import (Actor, AuditEvent, ClarificationResolution, DeviceClaimInput, DeviceHeartbeatInput, InstructionInput, PairingCodeResponse, Role, NotificationPreferences, NotificationChannelConsent, DeliveryChannel, utc_now)
 from voicebridge.store import Store
 from voicebridge.workflows import WorkflowError, WorkflowService
 from voicebridge.device_gateway import DeviceCapabilityError, DeviceGateway, DeviceGatewayError
@@ -33,7 +33,7 @@ if _cors_origins:
         CORSMiddleware,
         allow_origins=_cors_origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Actor-Id", "X-Actor-Role"],
         max_age=600,
     )
@@ -178,6 +178,52 @@ def update_notification_preferences(
         details={"task_assigned_in_app": body.task_assigned_in_app},
     ))
     return {"preferences": body}
+
+
+_DELIVERY_CONSENT_SCOPES = {
+    DeliveryChannel.email: "task-assignment-email",
+    DeliveryChannel.sms: "task-assignment-sms",
+    DeliveryChannel.whatsapp: "task-assignment-whatsapp",
+    DeliveryChannel.push: "task-assignment-push",
+}
+
+
+@app.get("/v1/notification-channel-consents")
+def get_notification_channel_consents(actor: Annotated[Actor, Depends(current_actor)]):
+    if actor.role not in (Role.teacher, Role.principal, Role.admin):
+        raise HTTPException(status_code=403, detail="This role cannot manage notification consent.")
+    if not actor.tenant_id:
+        raise HTTPException(status_code=403, detail="A tenant identity is required.")
+    return {"consents": store.get_notification_channel_consents(
+        actor.tenant_id, actor.actor_id, actor.role.value
+    )}
+
+
+@app.put("/v1/notification-channel-consents")
+def update_notification_channel_consent(
+    body: NotificationChannelConsent,
+    actor: Annotated[Actor, Depends(current_actor)],
+):
+    if actor.role not in (Role.teacher, Role.principal, Role.admin):
+        raise HTTPException(status_code=403, detail="This role cannot manage notification consent.")
+    if not actor.tenant_id:
+        raise HTTPException(status_code=403, detail="A tenant identity is required.")
+    if (body.tenant_id != actor.tenant_id or body.recipient_id != actor.actor_id
+            or body.recipient_role != actor.role):
+        raise HTTPException(status_code=403, detail="Consent may only be changed for your own account.")
+    expected_scope = _DELIVERY_CONSENT_SCOPES[body.channel]
+    if body.consent_scope != expected_scope:
+        raise HTTPException(status_code=422, detail="The consent scope does not match this channel.")
+    body.updated_at = utc_now()
+    body.consent_granted_at = body.updated_at if body.enabled else None
+    store.save_notification_channel_consent(body)
+    store.add_audit(AuditEvent(
+        actor_id=actor.actor_id, actor_role=actor.role,
+        action="notification.channel_consent_updated", resource_id=actor.actor_id,
+        details={"channel": body.channel.value, "enabled": body.enabled,
+                 "consent_scope": body.consent_scope},
+    ))
+    return {"consent": body}
 
 
 @app.get("/v1/notifications")
