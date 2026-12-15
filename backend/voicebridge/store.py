@@ -10,13 +10,13 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
-from voicebridge.models import AuditEvent, InstructionPreview, NotificationPreferences, NotificationRecord, TaskRecord
+from voicebridge.models import (AuditEvent, DeliveryState, InstructionPreview, NotificationDelivery, NotificationPreferences, NotificationRecord, TaskRecord)
 
 
 class Store:
     """Versioned SQL store supporting SQLite development and PostgreSQL deployments."""
 
-    SCHEMA_VERSION = 4
+    SCHEMA_VERSION = 5
 
     def __init__(self, database_path: str | None = None) -> None:
         configured_url = "" if database_path is not None else os.getenv("VOICEBRIDGE_DATABASE_URL", "").strip()
@@ -124,6 +124,21 @@ class Store:
                     payload TEXT NOT NULL,
                     PRIMARY KEY (tenant_id, recipient_id, recipient_role)
                 )
+            """))
+            db.execute(text("""
+                CREATE TABLE IF NOT EXISTS notification_deliveries (
+                    delivery_id TEXT PRIMARY KEY,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    state TEXT NOT NULL,
+                    next_attempt_at TEXT NOT NULL,
+                    lease_until TEXT,
+                    created_at TEXT NOT NULL,
+                    payload TEXT NOT NULL
+                )
+            """))
+            db.execute(text("""
+                CREATE INDEX IF NOT EXISTS ix_notification_deliveries_due
+                ON notification_deliveries(state, next_attempt_at)
             """))
             db.execute(text("""
                 CREATE TABLE IF NOT EXISTS schema_meta (
@@ -437,3 +452,114 @@ class Store:
                 {"revoked_at": revoked_at, "id": device_id},
             )
             return True
+
+
+    def enqueue_notification_delivery(
+        self, delivery: NotificationDelivery
+    ) -> NotificationDelivery:
+        if delivery.consent_recorded_at > delivery.created_at:
+            raise ValueError("Delivery consent must be recorded before enqueueing.")
+        with self._lock, self.engine.begin() as db:
+            db.execute(
+                text("INSERT INTO notification_deliveries "
+                     "(delivery_id, idempotency_key, state, next_attempt_at, lease_until, created_at, payload) "
+                     "VALUES (:id, :key, :state, :next_attempt, :lease, :created, :payload) "
+                     "ON CONFLICT (idempotency_key) DO NOTHING"),
+                {
+                    "id": delivery.delivery_id,
+                    "key": delivery.idempotency_key,
+                    "state": delivery.state.value,
+                    "next_attempt": delivery.next_attempt_at.isoformat(),
+                    "lease": delivery.lease_until.isoformat() if delivery.lease_until else None,
+                    "created": delivery.created_at.isoformat(),
+                    "payload": delivery.model_dump_json(),
+                },
+            )
+            row = db.execute(
+                text("SELECT payload FROM notification_deliveries WHERE idempotency_key = :key"),
+                {"key": delivery.idempotency_key},
+            ).mappings().one()
+        return NotificationDelivery.model_validate_json(row["payload"])
+
+    def claim_notification_delivery(
+        self, now: datetime, lease_seconds: int = 60
+    ) -> NotificationDelivery | None:
+        from datetime import timedelta
+
+        if lease_seconds < 1 or lease_seconds > 900:
+            raise ValueError("Delivery lease must be between 1 and 900 seconds.")
+        now_text = now.isoformat()
+        lease_until = (now + timedelta(seconds=lease_seconds)).isoformat()
+        with self._lock, self.engine.begin() as db:
+            row = db.execute(
+                text("SELECT delivery_id, payload FROM notification_deliveries "
+                     "WHERE ((state IN ('queued', 'retrying') AND next_attempt_at <= :now) "
+                     "OR (state = 'sending' AND lease_until <= :now)) "
+                     "ORDER BY next_attempt_at ASC, created_at ASC LIMIT 1"),
+                {"now": now_text},
+            ).mappings().first()
+            if row is None:
+                return None
+            delivery = NotificationDelivery.model_validate_json(row["payload"])
+            delivery.state = DeliveryState.sending
+            delivery.attempt_count += 1
+            delivery.lease_until = datetime.fromisoformat(lease_until)
+            delivery.updated_at = now
+            result = db.execute(
+                text("UPDATE notification_deliveries SET state = :state, lease_until = :lease, payload = :payload "
+                     "WHERE delivery_id = :id AND "
+                     "(((state IN ('queued', 'retrying')) AND next_attempt_at <= :now) "
+                     "OR (state = 'sending' AND lease_until <= :now))"),
+                {"state": delivery.state.value, "lease": lease_until,
+                 "payload": delivery.model_dump_json(), "id": delivery.delivery_id, "now": now_text},
+            )
+            if result.rowcount != 1:
+                return None
+            return delivery
+
+    def finish_notification_delivery(
+        self, delivery_id: str, *, success: bool, now: datetime, error: str | None = None
+    ) -> NotificationDelivery | None:
+        from datetime import timedelta
+
+        with self._lock, self.engine.begin() as db:
+            row = db.execute(
+                text("SELECT payload FROM notification_deliveries WHERE delivery_id = :id"),
+                {"id": delivery_id},
+            ).mappings().first()
+            if row is None:
+                return None
+            delivery = NotificationDelivery.model_validate_json(row["payload"])
+            if delivery.state != DeliveryState.sending:
+                return None
+            delivery.updated_at = now
+            delivery.lease_until = None
+            if success:
+                delivery.state = DeliveryState.delivered
+                delivery.last_error = None
+            else:
+                delivery.last_error = (error or "Delivery attempt failed.")[:500]
+                if delivery.attempt_count >= delivery.max_attempts:
+                    delivery.state = DeliveryState.failed
+                else:
+                    delay = min(60 * (2 ** max(delivery.attempt_count - 1, 0)), 3600)
+                    delivery.state = DeliveryState.retrying
+                    delivery.next_attempt_at = now + timedelta(seconds=delay)
+            db.execute(
+                text("UPDATE notification_deliveries SET state = :state, next_attempt_at = :next_attempt, "
+                     "lease_until = NULL, payload = :payload WHERE delivery_id = :id AND state = 'sending'"),
+                {"state": delivery.state.value, "next_attempt": delivery.next_attempt_at.isoformat(),
+                 "payload": delivery.model_dump_json(), "id": delivery_id},
+            )
+            return delivery
+
+    def list_notification_deliveries(self, tenant_id: str, recipient_id: str) -> list[NotificationDelivery]:
+        with self.engine.connect() as db:
+            rows = db.execute(
+                text("SELECT payload FROM notification_deliveries "
+                     "WHERE json_extract(payload, '$.tenant_id') = :tenant "
+                     "AND json_extract(payload, '$.recipient_id') = :recipient "
+                     "ORDER BY created_at DESC"),
+                {"tenant": tenant_id, "recipient": recipient_id},
+            ).mappings().all()
+        return [NotificationDelivery.model_validate_json(row["payload"]) for row in rows]
