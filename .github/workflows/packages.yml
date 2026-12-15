@@ -40,6 +40,8 @@ jobs:
         run: npm install
       - name: Build web application
         working-directory: apps/web-dashboard
+        env:
+          VITE_BUILD_TARGET: desktop
         run: npm run build
       - name: Package desktop application
         working-directory: apps/web-dashboard
