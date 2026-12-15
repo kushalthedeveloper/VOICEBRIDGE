@@ -165,3 +165,8 @@ The in-app notification inbox and per-user preferences are implemented. A durabl
 
 
 The authenticated dashboard also exposes separate opt-in/withdrawal controls for each external notification channel. A provider-independent worker module is present, but its default adapter is disabled and it will not claim queue items. No external provider, credentials, or background dispatch process is configured.
+
+
+### Delivery queue monitoring
+
+The authenticated dashboard exposes privacy-scoped queue counts for queued, sending, retrying, delivered, failed, and cancelled notification jobs. Principals and admins see aggregate counts for their tenant; teachers see only their own counts. The endpoint does not expose recipient addresses, provider error text, or message content. “Delivered” currently means an enabled adapter reported success, not verified receipt or reading by a person. The default adapter remains disabled and no external messages are sent.
