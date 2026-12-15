@@ -12,8 +12,8 @@ from sqlalchemy.engine import Engine
 
 from voicebridge.store import Store
 
-DATA_TABLES = ("previews", "tasks", "audit", "device_pairings", "devices", "device_credentials", "notifications", "notification_preferences")
-REQUIRED_TABLES = DATA_TABLES[:-2]
+DATA_TABLES = ("previews", "tasks", "audit", "device_pairings", "devices", "device_credentials", "notifications", "notification_preferences", "notification_deliveries")
+REQUIRED_TABLES = DATA_TABLES[:-3]
 
 
 def _sqlite_engine(path: str) -> Engine:
