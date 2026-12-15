@@ -69,7 +69,7 @@ jobs:
           java-version: "21"
       - name: Install dependencies
         working-directory: apps/web-dashboard
-        run: npm install
+        run: npm ci
       - name: Build web application
         working-directory: apps/web-dashboard
         run: npm run build
