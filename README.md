@@ -162,3 +162,6 @@ Windows devices can optionally be paired with the `printer.status.read` capabili
 ## Notification delivery boundary
 
 The in-app notification inbox and per-user preferences are implemented. A durable, consent-bound delivery-queue foundation now supports idempotent enqueue, worker leases, bounded retries, and failure tracking for future channel adapters. External email, SMS, WhatsApp, and push providers are **not configured or contacted**; a queue record is not a delivery receipt. See [the principal pilot guide](docs/PRINCIPAL_PILOT_GUIDE.md).
+
+
+The authenticated dashboard also exposes separate opt-in/withdrawal controls for each external notification channel. A provider-independent worker module is present, but its default adapter is disabled and it will not claim queue items. No external provider, credentials, or background dispatch process is configured.
