@@ -32,15 +32,23 @@ def validate_api_url(api_url: str) -> str:
 
 def normalize_printer_status(printer_output: str, jobs_output: str, default_output: str = "") -> list[dict]:
     jobs = [line.strip() for line in jobs_output.splitlines() if line.strip()]
-    default_match = re.search(r"system default destination:\s*(\S+)", default_output, re.IGNORECASE)
+    printer_rows = []
+    for line in printer_output.splitlines():
+        match = re.match(r"^printer\\s+(\\S+)\\s+(.+)$", line.strip(), re.IGNORECASE)
+        if match:
+            printer_rows.append(match.groups())
+    names = sorted((name for name, _ in printer_rows), key=len, reverse=True)
+    jobs_by_printer = {name: 0 for name in names}
+    for job in jobs:
+        for name in names:
+            if job.startswith(f"{name}-"):
+                jobs_by_printer[name] += 1
+                break
+    default_match = re.search(r"system default destination:\\s*(\\S+)", default_output, re.IGNORECASE)
     default_printer = default_match.group(1) if default_match else None
     result = []
-    for line in printer_output.splitlines():
-        match = re.match(r"^printer\s+(\S+)\s+(.+)$", line.strip(), re.IGNORECASE)
-        if not match:
-            continue
-        name, status_text = match.groups()
-        job_count = sum(1 for job in jobs if job.startswith(f"{name}-"))
+    for name, status_text in printer_rows:
+        job_count = jobs_by_printer[name]
         status = "disabled" if "disabled" in status_text.lower() else (
             "idle" if "idle" in status_text.lower() else (
                 "printing" if "printing" in status_text.lower() else "unknown"
