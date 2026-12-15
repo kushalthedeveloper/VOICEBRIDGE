@@ -143,7 +143,7 @@ See [the school pilot and deployment guide](docs/PRINCIPAL_PILOT_GUIDE.md) for b
 
 ## Cross-platform applications
 
-The shared dashboard is being packaged for Android, iOS, Windows, Linux, and macOS. Build artifacts are produced by the **Build VOICEBRIDGE installers** GitHub Actions workflow. See [cross-platform build instructions](docs/PLATFORM_BUILDS.md) for the exact status and platform signing requirements.
+The shared dashboard currently has development builds for Android, Windows, and Linux. macOS and iOS packaging are deferred. Build artifacts are produced by the **Build VOICEBRIDGE installers** GitHub Actions workflow. See [cross-platform build instructions](docs/PLATFORM_BUILDS.md) for current artifacts, installation notes, and platform limitations.
 
 ## Development
 
