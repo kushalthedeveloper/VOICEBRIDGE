@@ -107,3 +107,10 @@ footer{display:flex;justify-content:space-between;padding:25px 2px 35px;color:#6
 .delivery-metric span { color: var(--muted, #687386); font-size: .78rem; text-transform: capitalize; }
 .delivery-metric strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .delivery-metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+
+.task-actions { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+.task-actions button { white-space: nowrap; }
+@media (max-width: 640px) {
+  .task-actions { grid-column: 1 / -1; }
+}
