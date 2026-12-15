@@ -21,6 +21,33 @@ type Task = {
   status: "pending" | "in_progress" | "completed" | "blocked";
 };
 
+const DEMO_TASKS: Task[] = [
+  {
+    task_id: "demo-task-science",
+    title: "Prepare the science laboratory checklist",
+    description: "Review equipment availability and record any items that need attention.",
+    assignee: "teacher-demo",
+    due_date_text: "Friday",
+    status: "in_progress"
+  },
+  {
+    task_id: "demo-task-timetable",
+    title: "Review the weekly timetable",
+    description: "Check class allocations and flag any timetable conflicts for the principal.",
+    assignee: "teacher-demo",
+    due_date_text: "Next Monday",
+    status: "pending"
+  },
+  {
+    task_id: "demo-task-library",
+    title: "Update the library inventory",
+    description: "Verify the sample inventory list and report missing or damaged entries.",
+    assignee: "teacher-library",
+    due_date_text: "This week",
+    status: "blocked"
+  }
+];
+
 type NotificationPreferences = {
   tenant_id: string;
   recipient_id: string;
@@ -107,7 +134,7 @@ export default function App() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [assignee, setAssignee] = useState("");
   const [deadline, setDeadline] = useState("");
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const [tasks, setTasks] = useState<Task[]>(demoMode ? DEMO_TASKS : []);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences | null>(null);
   const [channelConsents, setChannelConsents] = useState<ChannelConsent[]>([]);
@@ -158,7 +185,7 @@ export default function App() {
   }
 
   async function refreshTasks() {
-    if (demoMode) { setTasks([]); return; }
+    if (demoMode) return;
     try {
       const result = await request<{ tasks: Task[] }>("/v1/tasks");
       setTasks(result.tasks);
@@ -589,7 +616,7 @@ export default function App() {
         <code>VITE_API_URL</code>
         <p>For the API, configure <code>VOICEBRIDGE_AUTH_MODE=oidc</code>, issuer, audience, JWKS URL, tenant ID, HTTPS and the dashboard CORS allowlist.</p>
       </div>
-      <button onClick={() => { setDemoMode(true); setError(""); setNotice("Safe demo opened. Changes are temporary and stay in this app session; no school account, API, or device is connected."); }}>Open safe demo <b>→</b></button>
+      <button onClick={() => { setDemoMode(true); setTasks(DEMO_TASKS); setError(""); setNotice("Safe demo opened. Changes are temporary and stay in this app session; no school account, API, or device is connected."); }}>Open safe demo <b>→</b></button>
       <p className="auth-error">Safe demo uses sample data only. It does not authenticate users, contact the API, send notifications, or control devices.</p>
     </section></main>;
   }
@@ -664,7 +691,7 @@ export default function App() {
 
       <section className="panel task-panel">
         <div className="section-heading"><div><p className="eyebrow">LIVE WORK QUEUE</p><h2>{role === "teacher" ? "Your assigned work" : "School tasks"}</h2></div><button className="refresh" onClick={refreshTasks}>↻ Refresh</button></div>
-        {tasks.length === 0 ? <div className="empty"><span>✓</span><strong>No tasks yet</strong><p>Approved instructions will appear here.</p></div> : <div className="task-list">{tasks.map(task => <article className="task" key={task.task_id}><div className="task-icon">✓</div><div className="task-copy"><strong>{task.title}</strong><p>{task.description}</p><small>{task.assignee ? `Assigned: ${task.assignee}` : "Unassigned"}{task.due_date_text ? ` · Due: ${task.due_date_text}` : ""}</small></div><span className={`status ${task.status}`}>{task.status.replace("_", " ")}</span>{task.status !== "completed" && <div className="task-actions">{task.status === "pending" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "in_progress")}>Start</button>}{task.status === "blocked" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "in_progress")}>Resume</button>}{task.status !== "blocked" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "blocked")}>Block</button>}<button className="complete" disabled={busy} onClick={() => completeTask(task.task_id)}>Complete</button></div>}</article>)}</div>}
+        {(demoMode && role === "teacher" ? tasks.filter(task => task.assignee === actorId) : tasks).length === 0 ? <div className="empty"><span>✓</span><strong>No tasks yet</strong><p>Approved instructions will appear here.</p></div> : <div className="task-list">{(demoMode && role === "teacher" ? tasks.filter(task => task.assignee === actorId) : tasks).map(task => <article className="task" key={task.task_id}><div className="task-icon">✓</div><div className="task-copy"><strong>{task.title}</strong><p>{task.description}</p><small>{task.assignee ? `Assigned: ${task.assignee}` : "Unassigned"}{task.due_date_text ? ` · Due: ${task.due_date_text}` : ""}</small></div><span className={`status ${task.status}`}>{task.status.replace("_", " ")}</span>{task.status !== "completed" && <div className="task-actions">{task.status === "pending" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "in_progress")}>Start</button>}{task.status === "blocked" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "in_progress")}>Resume</button>}{task.status !== "blocked" && <button className="secondary" disabled={busy} onClick={() => void changeTaskStatus(task.task_id, "blocked")}>Block</button>}<button className="complete" disabled={busy} onClick={() => completeTask(task.task_id)}>Complete</button></div>}</article>)}</div>}
       </section>
 
       {!demoMode && <section className="panel notification-panel">
